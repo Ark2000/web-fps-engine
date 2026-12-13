@@ -253,10 +253,18 @@ export class PhysicsWorld {
       b.w.multiplyScalar(Math.exp(-h * 0.35))
     }
     const prevX = b.pos.x
+    const prevY = b.pos.y
     const prevZ = b.pos.z
     b.pos.addScaledVector(b.v, h)
-    // Prevent thin-wall tunneling: if center moved across a static wall, clamp back and damp velocity.
-    if (this.spatial.blocked(b.pos.x, b.pos.y - b.half, b.pos.z, Math.min(b.flat * 0.6, 0.12), b.half * 2, MASK_PHYSICS)) {
+    // Prevent thin-wall tunneling: if body center crosses a static solid, clamp back.
+    if (
+      !this.spatial.lineOfSight(
+        { x: prevX, y: prevY, z: prevZ },
+        b.pos,
+        MASK_PHYSICS,
+        0.01,
+      )
+    ) {
       b.pos.x = prevX
       b.pos.z = prevZ
       b.v.x *= -b.e
@@ -455,10 +463,17 @@ export class PhysicsWorld {
     const nx = dx / d
     const nz = dz / d
     const closing = a.vx * nx + a.vz * nz
-    // Wall-safe positional nudge: never shove a prop into a wall collider.
+    // Wall-safe positional nudge: never shove a prop across a static wall.
     const nextX = b.pos.x + nx * (reach - d)
     const nextZ = b.pos.z + nz * (reach - d)
-    if (!this.spatial.blocked(nextX, b.pos.y - b.half, nextZ, Math.min(b.flat, 0.14), b.half * 2, MASK_PHYSICS)) {
+    if (
+      this.spatial.lineOfSight(
+        b.pos,
+        { x: nextX, y: b.pos.y, z: nextZ },
+        MASK_PHYSICS,
+        0.01,
+      )
+    ) {
       b.pos.x = nextX
       b.pos.z = nextZ
     }

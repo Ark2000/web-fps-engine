@@ -1,6 +1,6 @@
 {
   "name": "web-fps-engine",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "High-performance WebGL2 first-person puzzle & exploration game framework",
   "type": "module",
   "sideEffects": false,

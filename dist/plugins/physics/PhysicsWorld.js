@@ -170,9 +170,15 @@ var PhysicsWorld = class {
       b.w.multiplyScalar(Math.exp(-h * 0.35));
     }
     const prevX = b.pos.x;
+    const prevY = b.pos.y;
     const prevZ = b.pos.z;
     b.pos.addScaledVector(b.v, h);
-    if (this.spatial.blocked(b.pos.x, b.pos.y - b.half, b.pos.z, Math.min(b.flat * 0.6, 0.12), b.half * 2, MASK_PHYSICS)) {
+    if (!this.spatial.lineOfSight(
+      { x: prevX, y: prevY, z: prevZ },
+      b.pos,
+      MASK_PHYSICS,
+      0.01
+    )) {
       b.pos.x = prevX;
       b.pos.z = prevZ;
       b.v.x *= -b.e;
@@ -363,7 +369,12 @@ var PhysicsWorld = class {
     const closing = a.vx * nx + a.vz * nz;
     const nextX = b.pos.x + nx * (reach - d);
     const nextZ = b.pos.z + nz * (reach - d);
-    if (!this.spatial.blocked(nextX, b.pos.y - b.half, nextZ, Math.min(b.flat, 0.14), b.half * 2, MASK_PHYSICS)) {
+    if (this.spatial.lineOfSight(
+      b.pos,
+      { x: nextX, y: b.pos.y, z: nextZ },
+      MASK_PHYSICS,
+      0.01
+    )) {
       b.pos.x = nextX;
       b.pos.z = nextZ;
     }
