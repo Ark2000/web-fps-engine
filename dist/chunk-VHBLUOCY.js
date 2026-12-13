@@ -98,6 +98,7 @@ var SpatialWorld = class {
       stamp: 0
     };
     this.colliders.push(col);
+    if (id >= this.internalQuery.length) this.internalQuery = new Int32Array(this.internalQuery.length * 2);
     this.insertIntoGrid(col);
     return id;
   }
@@ -137,6 +138,19 @@ var SpatialWorld = class {
   updateAABB(id, minX, maxX, minZ, maxZ) {
     const c = this.colliders[id];
     if (!c) return;
+    const isNewCell = Math.floor(minX * this.invCell) !== Math.floor(c.minX * this.invCell) || Math.floor(maxX * this.invCell) !== Math.floor(c.maxX * this.invCell) || Math.floor(minZ * this.invCell) !== Math.floor(c.minZ * this.invCell) || Math.floor(maxZ * this.invCell) !== Math.floor(c.maxZ * this.invCell);
+    if (isNewCell) {
+      for (let i = Math.floor(c.minX * this.invCell); i <= Math.floor(c.maxX * this.invCell); i++) {
+        for (let j = Math.floor(c.minZ * this.invCell); j <= Math.floor(c.maxZ * this.invCell); j++) {
+          const key = this.cellKey(i, j);
+          const bucket = this.grid.get(key);
+          if (!bucket) continue;
+          const index = bucket.indexOf(id);
+          if (index >= 0) bucket.splice(index, 1);
+          if (!bucket.length) this.grid.delete(key);
+        }
+      }
+    }
     c.minX = minX;
     c.maxX = maxX;
     c.minZ = minZ;
@@ -145,6 +159,7 @@ var SpatialWorld = class {
     c.z = (minZ + maxZ) * 0.5;
     c.hw = (maxX - minX) * 0.5;
     c.hd = (maxZ - minZ) * 0.5;
+    if (isNewCell) this.insertIntoGrid(c);
   }
   /**
    * Query all enabled colliders whose broadphase AABB overlaps (x±r, z±r) and matches `mask`.

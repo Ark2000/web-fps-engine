@@ -1,4 +1,7 @@
 // Core
+export { FrameCapture, type MeasuredFrame } from './core/FrameCapture'
+export { CellBatch } from './render/CellBatch'
+export { SightGate } from './world/SightGate'
 export { Engine, type EngineOptions, type System } from './core/Engine'
 export { Loop, type LoopOptions } from './core/Loop'
 export { probeCaps, type Caps, type HdrFormat, type RenderBackend } from './core/Caps'

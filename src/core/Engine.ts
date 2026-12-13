@@ -4,8 +4,11 @@ import { DEFAULT_TIERS, pickDefaultTier, type QualityTier } from './Quality'
 import { Stats } from './Stats'
 import { ContextGuard, type ContextHandlers, type ContextLostInfo } from './ContextGuard'
 import { Loop } from './Loop'
+import type { MeasuredFrame } from './FrameCapture'
 
 export interface System {
+  /** Once per submitted frame. The same sample object is reused. */
+  measured?(sample: Readonly<MeasuredFrame>): void
   update?(dt: number, elapsed: number): void
   late?(dt: number, elapsed: number): void
   render?(dt: number, elapsed: number): void
@@ -48,6 +51,7 @@ export class Engine {
   private readonly pauseReasons = new Set<string>()
   private readonly pauseOnHidden: boolean
   private disposed = false
+  private readonly sample: MeasuredFrame = { interval: 0, submit: 0, draws: 0, triangles: 0 }
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -226,6 +230,11 @@ export class Engine {
     const calls = renderInfo.drawCalls ?? renderInfo.calls ?? 0
     const tris = renderInfo.triangles ?? 0
     this.stats.record(rawDtMs, cpuMs, calls, tris)
+    this.sample.interval = rawDtMs
+    this.sample.submit = cpuMs
+    this.sample.draws = calls
+    this.sample.triangles = tris
+    for (let i = 0; i < list.length; i++) list[i].measured?.(this.sample)
   }
 
   private readonly handleResize = (): void => {

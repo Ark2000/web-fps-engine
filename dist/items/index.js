@@ -2,8 +2,8 @@ import {
   CarryController,
   InteractionSystem,
   Inventory
-} from "../chunk-XUXS4YSL.js";
-import "../chunk-MMOCR2NI.js";
+} from "../chunk-3IDAKJJ6.js";
+import "../chunk-VHBLUOCY.js";
 export {
   CarryController,
   InteractionSystem,

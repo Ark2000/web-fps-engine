@@ -1,5 +1,27 @@
 # web-fps-engine
 
+## Large scenes and repeatable frame captures
+
+This branch extends 2db00ce. Run `npm ci` and `npm test` to regenerate the distribution and verify the source.
+
+- `CellBatch(span, verticalSpan)` takes geometry, material, a local matrix and a tint with `add()`. Its `finish()` produces a group of frustum-culled static instances, with one batch for every cell and material / geometry pairing. Use Infinity for a single spatial bucket. The caller owns materials and geometries. Dispose the instance buffers when releasing the scene.
+- `SightGate.begin(...cameras)` caches the current camera frusta. Call `visible(x,y,z,radius)` for both ends of a potential move, then `ready(id,dt,sourceVisible,destinationVisible,delay)`. A trigger must first be seen, then stay hidden at both ends. Optional line-of-sight sampling tests the center of the sphere.
+- `SpatialWorld` expands internal candidate storage as the world grows. Moving an AABB across grid cells also moves its index entries. The public query still respects the caller's output capacity.
+- `RenderPipeline.setFixedViewport({width:1920,height:1080})` fixes the physical target and projection. Pass null to restore normal sizing.
+- Register `System.measured(sample)` with a variable-step engine to capture unclamped callback spacing, CPU submission time, draws and triangles. The record is reused. These are browser-side submission measurements, with no GPU timestamp queries.
+
+```ts
+const capture = new FrameCapture(240)
+engine.add({
+  measured(frame) {
+    if (capture.complete) return
+    if (capture.record(frame)) console.log(capture.report(true))
+  }
+})
+```
+
+Start after warming all passes. The first callback primes the capture and the 241st completes the last interval. `interrupt()` drops a partial interval on visibility changes. Traces are ordered tuples of interval ms, CPU submission ms, draws and triangles. Percentiles use nearest rank. With fixed-step simulation, callbacks count simulation steps, so leave fixed stepping off when comparing display cadence.
+
 **WebGPU-first** (`three/webgpu` + `three/tsl`, with automatic WebGL2 fallback) first-person puzzle & exploration game engine built for single-file offline HTML delivery and AI-assisted game authoring — featuring its own **Analog-Tactile WebGPU** visual, physical, and acoustic identity.
 
 ## Highlights (`v0.2.0`)

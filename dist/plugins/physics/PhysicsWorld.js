@@ -1,7 +1,7 @@
 import {
   MASK_PHYSICS,
   SpatialWorld
-} from "../../chunk-MMOCR2NI.js";
+} from "../../chunk-VHBLUOCY.js";
 
 // src/plugins/physics/PhysicsWorld.ts
 import * as THREE from "three/webgpu";

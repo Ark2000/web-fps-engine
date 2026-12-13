@@ -1,7 +1,7 @@
 import {
   MASK_SIGHT,
   MASK_SOLID
-} from "./chunk-MMOCR2NI.js";
+} from "./chunk-VHBLUOCY.js";
 
 // src/items/Inventory.ts
 var Inventory = class {

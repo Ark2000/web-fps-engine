@@ -3,7 +3,10 @@ import { type Caps, type RenderBackend } from './Caps';
 import { type QualityTier } from './Quality';
 import { Stats } from './Stats';
 import { ContextGuard, type ContextHandlers } from './ContextGuard';
+import type { MeasuredFrame } from './FrameCapture';
 export interface System {
+    /** Once per submitted frame. The same sample object is reused. */
+    measured?(sample: Readonly<MeasuredFrame>): void;
     update?(dt: number, elapsed: number): void;
     late?(dt: number, elapsed: number): void;
     render?(dt: number, elapsed: number): void;
@@ -43,6 +46,7 @@ export declare class Engine {
     private readonly pauseReasons;
     private readonly pauseOnHidden;
     private disposed;
+    private readonly sample;
     private constructor();
     static create(opts: EngineOptions): Promise<Engine>;
     get tier(): QualityTier;

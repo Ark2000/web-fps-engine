@@ -123,6 +123,7 @@ export class RenderPipeline implements System {
   private cssWidth = 1
   private cssHeight = 1
   private userScale = 1
+  private fixedViewport?: {width:number, height:number}
 
   constructor(engine: Engine, opts: RenderPipelineOptions) {
     this.engine = engine
@@ -172,6 +173,23 @@ export class RenderPipeline implements System {
   setUserScale(scale: number): void {
     this.userScale = Math.max(0.5, Math.min(1.5, scale))
     this.resize(this.cssWidth, this.cssHeight)
+  }
+
+  /**
+   * Lock the physical render extent and camera aspect for repeatable captures.
+   * CSS layout, DPR, the tier's pixel cap and dynamic scaling no longer influence it.
+   * Pass null to resume normal sizing using the last known CSS dimensions.
+   */
+  setFixedViewport(size: {width:number, height:number} | null): void {
+    if (size) {
+      for (const px of [size.width,size.height]) {
+        if (!Number.isSafeInteger(px) || px < 1 || px > this.engine.caps.maxTexture) {
+          throw new RangeError('Render extent is outside the supported texture range')
+        }
+      }
+    }
+    this.fixedViewport = size ? {...size} : undefined
+    this.resize(this.cssWidth,this.cssHeight)
   }
 
   /** Rebuild the TSL post-processing node graph for a given quality tier. */
@@ -261,14 +279,14 @@ export class RenderPipeline implements System {
     const capScale = Math.sqrt(tier.maxPixels / (this.cssWidth * this.cssHeight))
     const dynScale = this.dynRes ? this.dynRes.scale : 1
     const ratio = Math.min(dpr, tier.dpr, capScale) * this.userScale * dynScale
-    const w = Math.max(160, Math.round(this.cssWidth * ratio))
-    const h = Math.max(90, Math.round(this.cssHeight * ratio))
+    const w = this.fixedViewport?.width ?? Math.max(160, Math.round(this.cssWidth * ratio))
+    const h = this.fixedViewport?.height ?? Math.max(90, Math.round(this.cssHeight * ratio))
 
     this.width = w
     this.height = h
     this.engine.renderer.setPixelRatio(1)
     this.engine.renderer.setSize(w, h, false)
-    this.camera.aspect = this.cssWidth / this.cssHeight
+    this.camera.aspect = this.fixedViewport ? w / h : this.cssWidth / this.cssHeight
     this.camera.updateProjectionMatrix()
 
     this.uniforms.pixel.value.set(1 / w, 1 / h)
@@ -277,7 +295,7 @@ export class RenderPipeline implements System {
   }
 
   render(dt: number, elapsed = 0): void {
-    if (this.dynRes?.update(dt, this.engine.stats)) {
+    if (!this.fixedViewport && this.dynRes?.update(dt, this.engine.stats)) {
       this.resize(this.cssWidth, this.cssHeight)
     }
     this.uniforms.time.value = elapsed

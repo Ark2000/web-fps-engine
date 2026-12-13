@@ -27,7 +27,7 @@ import {
   CarryController,
   InteractionSystem,
   Inventory
-} from "./chunk-XUXS4YSL.js";
+} from "./chunk-3IDAKJJ6.js";
 import {
   FOOTSTEP_SURFACES,
   MATERIAL_NAMES,
@@ -50,12 +50,12 @@ import {
   generateSfxSamples,
   materialInfo,
   meterUVs
-} from "./chunk-I744QM4C.js";
+} from "./chunk-UKLG5DPX.js";
 import {
   SceneBuilder,
   applyWorldUVs,
   createBrushGeometry
-} from "./chunk-JPLYGOQS.js";
+} from "./chunk-FFGYS3YE.js";
 import {
   HALF_PI,
   MASK_ALL,
@@ -73,7 +73,169 @@ import {
   ease,
   mix,
   wrapAngle
-} from "./chunk-MMOCR2NI.js";
+} from "./chunk-VHBLUOCY.js";
+
+// src/core/FrameCapture.ts
+var FrameCapture = class {
+  constructor(capacity) {
+    this.capacity = capacity;
+    if (!Number.isSafeInteger(capacity) || capacity < 1) throw new RangeError("Expected positive frame count");
+    this.intervals = new Float64Array(capacity);
+    this.cpu = new Float64Array(capacity);
+    this.calls = new Float64Array(capacity);
+    this.triangles = new Float64Array(capacity);
+  }
+  capacity;
+  intervals;
+  cpu;
+  calls;
+  triangles;
+  head = 0;
+  primed = false;
+  get count() {
+    return this.head;
+  }
+  get complete() {
+    return this.head === this.capacity;
+  }
+  /** Call after tab suspension to skip the interrupted interval, retaining finished samples. */
+  interrupt() {
+    this.primed = false;
+  }
+  record(frame) {
+    if (this.complete) return true;
+    if (this.primed) {
+      if (!Number.isFinite(frame.interval) || frame.interval <= 0) throw new RangeError("Invalid frame interval");
+      this.intervals[this.head++] = frame.interval;
+      if (this.complete) return true;
+    }
+    this.cpu[this.head] = frame.submit;
+    this.calls[this.head] = frame.draws;
+    this.triangles[this.head] = frame.triangles;
+    this.primed = true;
+    return false;
+  }
+  report(includeTrace = false) {
+    const n = this.head;
+    if (n === 0) throw new Error("No complete frame");
+    const dist = (source) => {
+      const a = source.slice(0, n).sort();
+      const pct = (p) => a[Math.ceil(p * n) - 1];
+      return { mean: a.reduce((s, t) => s + t, 0) / n, p50: pct(0.5), p95: pct(0.95), p99: pct(0.99), peak: a[n - 1] };
+    };
+    const intervalMs = dist(this.intervals);
+    const dt = this.intervals.subarray(0, n);
+    return {
+      frames: n,
+      fps: 1e3 / intervalMs.mean,
+      intervalMs,
+      submitMs: dist(this.cpu),
+      draws: dist(this.calls),
+      triangles: dist(this.triangles),
+      over33ms: dt.reduce((s, t) => s + Number(t > 1e3 / 30), 0),
+      over50ms: dt.reduce((s, t) => s + Number(t > 50), 0),
+      trace: includeTrace ? Array.from(dt, (ms, i) => [ms, this.cpu[i], this.calls[i], this.triangles[i]]) : void 0
+    };
+  }
+};
+
+// src/render/CellBatch.ts
+import { Color, Group, InstancedMesh } from "three/webgpu";
+var CellBatch = class {
+  constructor(span = 16, verticalSpan = span) {
+    this.span = span;
+    this.verticalSpan = verticalSpan;
+    if (!(span > 0 && verticalSpan > 0)) throw new RangeError("Cell size must be positive");
+  }
+  span;
+  verticalSpan;
+  bins = /* @__PURE__ */ new Map();
+  tint = new Color();
+  add(geometry, material, matrix, color = 16777215) {
+    const e = matrix.elements;
+    const key = [
+      geometry.id,
+      material.id,
+      Math.round(e[12] / this.span),
+      Math.round(e[13] / this.verticalSpan),
+      Math.round(e[14] / this.span)
+    ].join("/");
+    let bin = this.bins.get(key);
+    if (!bin) {
+      bin = { geometry, material, matrices: [], tints: [] };
+      this.bins.set(key, bin);
+    }
+    for (let i = 0; i < 16; i++) bin.matrices.push(e[i]);
+    this.tint.set(color);
+    bin.tints.push(this.tint.r, this.tint.g, this.tint.b);
+  }
+  finish() {
+    const root = new Group();
+    let total = 0;
+    for (const [name, bin] of this.bins) {
+      const count = bin.tints.length / 3;
+      const mesh = new InstancedMesh(bin.geometry, bin.material, count);
+      mesh.name = name;
+      mesh.setColorAt(0, this.tint);
+      mesh.instanceColor.array.set(bin.tints);
+      mesh.instanceMatrix.array.set(bin.matrices);
+      mesh.computeBoundingSphere();
+      mesh.matrixAutoUpdate = false;
+      root.add(mesh);
+      total += count;
+    }
+    root.userData.instances = total;
+    this.bins.clear();
+    return root;
+  }
+};
+
+// src/world/SightGate.ts
+import { Frustum, Matrix4 as Matrix42, Sphere, Vector3 } from "three/webgpu";
+var SightGate = class {
+  frusta = [];
+  eyes = [];
+  active = 0;
+  pv = new Matrix42();
+  scratch = new Sphere();
+  delays = /* @__PURE__ */ new Map();
+  begin(...views) {
+    this.active = views.length;
+    views.forEach((cam, i) => {
+      cam.updateWorldMatrix(true, false);
+      this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      const frustum = this.frusta[i] ??= new Frustum();
+      frustum.setFromProjectionMatrix(this.pv, cam.coordinateSystem);
+      const eye = this.eyes[i] ??= new Vector3();
+      eye.setFromMatrixPosition(cam.matrixWorld);
+    });
+  }
+  visible(x, y, z, radius = 0, world) {
+    this.scratch.center.set(x, y, z);
+    this.scratch.radius = radius;
+    for (let i = 0; i < this.active; i++) {
+      if (!this.frusta[i].intersectsSphere(this.scratch)) continue;
+      if (!world || world.lineOfSight(this.eyes[i], this.scratch.center)) return true;
+    }
+    return false;
+  }
+  /** Pass visibility of origin and destination separately so a seen destination never arms a move. */
+  ready(key, dt, seen, destinationSeen, delay = 0.25) {
+    if (seen) this.delays.set(key, 0);
+    const previous = this.delays.get(key);
+    if (previous === void 0 || seen) return false;
+    const t = destinationSeen ? 0 : previous + Math.max(dt, 0);
+    if (!destinationSeen && t >= delay) {
+      this.delays.delete(key);
+      return true;
+    }
+    this.delays.set(key, t);
+    return false;
+  }
+  clear() {
+    this.delays.clear();
+  }
+};
 
 // src/core/Engine.ts
 import * as THREE from "three/webgpu";
@@ -433,6 +595,7 @@ var Engine = class _Engine {
   pauseReasons = /* @__PURE__ */ new Set();
   pauseOnHidden;
   disposed = false;
+  sample = { interval: 0, submit: 0, draws: 0, triangles: 0 };
   constructor(canvas, renderer, caps, tiers, initialTier, opts) {
     this.canvas = canvas;
     this.renderer = renderer;
@@ -573,6 +736,11 @@ var Engine = class _Engine {
     const calls = renderInfo.drawCalls ?? renderInfo.calls ?? 0;
     const tris = renderInfo.triangles ?? 0;
     this.stats.record(rawDtMs, cpuMs, calls, tris);
+    this.sample.interval = rawDtMs;
+    this.sample.submit = cpuMs;
+    this.sample.draws = calls;
+    this.sample.triangles = tris;
+    for (let i = 0; i < list.length; i++) list[i].measured?.(this.sample);
   };
   handleResize = () => {
     const w = Math.max(1, window.innerWidth);
@@ -778,6 +946,7 @@ var RenderPipeline2 = class {
   cssWidth = 1;
   cssHeight = 1;
   userScale = 1;
+  fixedViewport;
   constructor(engine, opts) {
     this.engine = engine;
     this.scene = opts.scene;
@@ -816,6 +985,22 @@ var RenderPipeline2 = class {
   }
   setUserScale(scale) {
     this.userScale = Math.max(0.5, Math.min(1.5, scale));
+    this.resize(this.cssWidth, this.cssHeight);
+  }
+  /**
+   * Lock the physical render extent and camera aspect for repeatable captures.
+   * CSS layout, DPR, the tier's pixel cap and dynamic scaling no longer influence it.
+   * Pass null to resume normal sizing using the last known CSS dimensions.
+   */
+  setFixedViewport(size) {
+    if (size) {
+      for (const px of [size.width, size.height]) {
+        if (!Number.isSafeInteger(px) || px < 1 || px > this.engine.caps.maxTexture) {
+          throw new RangeError("Render extent is outside the supported texture range");
+        }
+      }
+    }
+    this.fixedViewport = size ? { ...size } : void 0;
     this.resize(this.cssWidth, this.cssHeight);
   }
   /** Rebuild the TSL post-processing node graph for a given quality tier. */
@@ -898,20 +1083,20 @@ var RenderPipeline2 = class {
     const capScale = Math.sqrt(tier.maxPixels / (this.cssWidth * this.cssHeight));
     const dynScale = this.dynRes ? this.dynRes.scale : 1;
     const ratio = Math.min(dpr, tier.dpr, capScale) * this.userScale * dynScale;
-    const w = Math.max(160, Math.round(this.cssWidth * ratio));
-    const h = Math.max(90, Math.round(this.cssHeight * ratio));
+    const w = this.fixedViewport?.width ?? Math.max(160, Math.round(this.cssWidth * ratio));
+    const h = this.fixedViewport?.height ?? Math.max(90, Math.round(this.cssHeight * ratio));
     this.width = w;
     this.height = h;
     this.engine.renderer.setPixelRatio(1);
     this.engine.renderer.setSize(w, h, false);
-    this.camera.aspect = this.cssWidth / this.cssHeight;
+    this.camera.aspect = this.fixedViewport ? w / h : this.cssWidth / this.cssHeight;
     this.camera.updateProjectionMatrix();
     this.uniforms.pixel.value.set(1 / w, 1 / h);
     this.uniforms.near.value = this.camera.near;
     this.uniforms.far.value = this.camera.far;
   }
   render(dt, elapsed = 0) {
-    if (this.dynRes?.update(dt, this.engine.stats)) {
+    if (!this.fixedViewport && this.dynRes?.update(dt, this.engine.stats)) {
       this.resize(this.cssWidth, this.cssHeight);
     }
     this.uniforms.time.value = elapsed;
@@ -4239,6 +4424,7 @@ export {
   BakeHost,
   CameraRig,
   CarryController,
+  CellBatch,
   ContextGuard,
   DEFAULT_TIERS,
   DynamicResolution,
@@ -4247,6 +4433,7 @@ export {
   FOOTSTEP_SURFACES,
   FirstPersonController,
   FlashlightRig,
+  FrameCapture,
   HALF_PI,
   I18n,
   Input,
@@ -4275,6 +4462,7 @@ export {
   SaveStore,
   SceneBuilder,
   SequencePlayer,
+  SightGate,
   SoundLibrary,
   SpatialWorld,
   Spring,

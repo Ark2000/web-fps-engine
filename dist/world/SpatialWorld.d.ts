@@ -82,7 +82,7 @@ export declare class SpatialWorld {
     readonly useById: Map<string, Interactable>;
     heightAt?: (x: number, z: number, prevY: number) => number;
     private readonly grid;
-    private readonly internalQuery;
+    private internalQuery;
     private stamp;
     constructor(opts?: SpatialWorldOptions);
     private cellKey;

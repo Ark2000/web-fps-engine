@@ -132,10 +132,20 @@ export declare class RenderPipeline implements System {
     private cssWidth;
     private cssHeight;
     private userScale;
+    private fixedViewport?;
     constructor(engine: Engine, opts: RenderPipelineOptions);
     get renderWidth(): number;
     get renderHeight(): number;
     setUserScale(scale: number): void;
+    /**
+     * Lock the physical render extent and camera aspect for repeatable captures.
+     * CSS layout, DPR, the tier's pixel cap and dynamic scaling no longer influence it.
+     * Pass null to resume normal sizing using the last known CSS dimensions.
+     */
+    setFixedViewport(size: {
+        width: number;
+        height: number;
+    } | null): void;
     /** Rebuild the TSL post-processing node graph for a given quality tier. */
     rebuildGraph(tier: QualityTier): void;
     onTier(tier: QualityTier): void;

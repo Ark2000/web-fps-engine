@@ -3,7 +3,7 @@ import {
   MASK_PHYSICS,
   MASK_SIGHT,
   MASK_SOLID
-} from "./chunk-MMOCR2NI.js";
+} from "./chunk-VHBLUOCY.js";
 
 // src/scene/SceneBuilder.ts
 import * as THREE from "three/webgpu";
