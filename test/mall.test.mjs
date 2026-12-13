@@ -26,6 +26,20 @@ function ticks(game, count, input = STILL) {
   for (let i = 0; i < count; i++) game.step(1 / 60, input)
 }
 
+test('Bilinear HUD samples stay inside their glyph cells at non-integer scales', () => {
+  const ui = new api.Dashboard()
+  ui.text(Array.from({ length: 94 }, (_, i) => String.fromCharCode(i + 33)).join(''), 0.25, 0.5, 17)
+  const quads = ui.finish()
+  assert.equal(quads.length, 94 * 12)
+  for (let i = 1; i < 95; i++) {
+    const start = (i - 1) * 12 + 4
+    const [u, v, w, h] = quads.subarray(start, start + 4)
+    const x = (i % 64) * 64
+    const y = 1536 + Math.floor(i / 64) * 80
+    assert.ok(u >= x + 0.5 && v >= y + 0.5 && u + w <= x + 63.5 && v + h <= y + 79.5)
+  }
+})
+
 test('Mall v1.0 workload lock, profile controls and lighting schedule', () => {
   assert.equal(provenance().locked, true, 'Version workload changes separately and preserve the v1.0 inputs')
   assert.deepEqual(

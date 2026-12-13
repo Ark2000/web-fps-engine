@@ -54,7 +54,8 @@ function select(report, filter) {
       g.settings.overlay !== false ||
       !g.workload ||
       !g.engine ||
-      !g.build ||
+      typeof g.build !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(g.build) ||
       g.phases.length !== 8 ||
       g.phases.some((p, i) => p?.id !== 'B0' + (i + 1) || !p.frames || p.missed !== 0)
     ) {

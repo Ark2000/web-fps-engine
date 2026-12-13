@@ -15,7 +15,7 @@ function sample(engine, fps, p99, over50 = 0) {
         cache: 'warm',
         workload: 'frozen',
         engine,
-        build: engine,
+        build: engine.repeat(64),
         backend: 'd3d12',
         adapter: { vendor: 'vendor' },
         eligible: true,
@@ -46,6 +46,7 @@ test('The regression comparison refuses unpaired, incomplete or mixed data', () 
   const old = sample('a', 120, 10)
   for (const diff of [
     { workload: 'other' },
+    { build: '__BUILD_HASH__' },
     { cache: 'cold' },
     { machine: 'other' },
     { complete: false },

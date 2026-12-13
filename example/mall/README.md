@@ -121,7 +121,7 @@ Average FPS is completed frames divided by elapsed time. Percentiles use nearest
 - `node --expose-gc example/mall/retention.mjs --profile nativeStandard` runs a separate, unscored native diagnostic. Two synchronous collections at each lap end separate live JS allocations from reclaimable objects. The JSON records each pre- and post-collection reading, including heap, process RSS, external and ArrayBuffer bytes. Compare corresponding lap ends and retain the regular sustained report for performance data.
 - On a mobile WebGPU device, load the single file from a secure origin with `?profile=mobile&thermal=1`. Keep the page visible for 20 minutes and tap **Save JSON**. This uses the presented mobile path, requests a wake lock where available and aborts on backgrounding. Desktop mobile emulation is diagnostic.
 - `qa` runs Chromium offline, exercises movement, relay activation, pause, benchmark abort and touch input. A loopback-only throttled download checks the gzipped response at 100 Mbps, zero added latency, from navigation to a rendered, interactive game frame. Browser startup is excluded.
-- `parity --profile nativeStandard` or `parity --profile nativeReference` captures eleven fixed views on both hosts, plus the native path with the depth hierarchy disabled. It writes PNGs and per-pixel comparisons. The guard reports a mean RGB difference of one code level or more, or at least 1% of pixels with any channel differing by over eight levels. It does not run inside measured samples.
+- `parity --profile nativeStandard` or `parity --profile nativeReference` captures eleven fixed views on both hosts, plus the native path with the depth hierarchy disabled. `nativeExtreme` runs the two native paths at 1440p. This check runs outside the measured samples.
 - `shot --profile nativeReference --at 0,42,68,93,111,123,150` saves clean native captures. Use `--light business|closing|emergency|blackout|malfunction` for inspection and `--view=x,y,z,lookX,lookY,lookZ` for a custom camera.
 
 ## Reproduction on hybrid GPU systems
@@ -152,6 +152,21 @@ node example/mall/regression.mjs baseline/Mall-Report.json analysis/Mall-Report.
 The verification step checks the locked scene, engine, build consistency, settings, sample counts, phase totals, draw and visibility relationships, streaming, physics, audio and scoring. Each machine and profile needs at least three complete cold/warm pairs with contiguous iteration numbers. `--profiles` requires each named profile on each input machine. The audit includes file digests and emits `captures.csv` for a valid series. Every run contributes an overall row and eight phase rows. GPU pass means use the samples in which each pass ran. Missing values are blank. A complete capture may miss its performance goal and still pass validation.
 
 The regression command accepts report JSON or directories containing `Mall-Report.json`. It compares two engine builds on the same workload, settings, adapter, machine and cache state, with phase-level deltas. Both sides must have the same groups after optional `--profile`, `--machine` and `--cache` filters. It rejects partial or ambiguous runs. Limits are optional. FPS and P99 limits specify relative changes in percent. The hitch limit is an absolute count per warm run. Use `--out file.json` to retain the diff. Exit codes are 0 for success, 1 for failed checks or limits, and 2 for invalid inputs.
+
+### Check image quality across two builds
+
+Capture the same native profile on each revision. Save the folders separately. These commands use the High profile. In the portable package, run `.\node.exe run.mjs` and `.\node.exe visual-regression.mjs` from the extracted directory.
+
+```sh
+node example/mall/run.mjs parity --profile nativeReference --out view-before
+# Switch to the candidate build, keeping view-before intact.
+node example/mall/run.mjs parity --profile nativeReference --out view-after
+node example/mall/visual-regression.mjs view-before view-after --out diff.json --html diff.html
+```
+
+Run the comparison from a checkout or package containing the visual regression tool. It accepts the original v1.0 `parity.json` and native PNGs. Use the same adapter and backend for engine comparisons. Every PNG must match its stored RGBA digest. Workload, resolution, native profile and timestamps must agree. Coverage includes the three emergency lighting poses and both views of the final phase. Custom times are also checked. Missing any of the eleven reference times leaves the comparison incomplete.
+
+For every image the mean absolute RGB error must be below 1 on an 8-bit scale and fewer than 1% of pixels may differ by more than 8 in any RGB channel. Visibility and submitted triangles are reported alongside image error. The optional standalone HTML stores both lossless pixel buffers and supports a wipe, a threshold view and zoom at peak error. Exit codes are 0 for a complete pass, 1 for incomplete coverage or a visual regression and 2 for an invalid capture or command. Browser exports identify the same application build across throughput, presented and sustained runs.
 
 ## Agent interface
 

@@ -30,7 +30,8 @@ export function checkCapture(scene, r) {
       r.revision === scene.revision &&
       r.workload === scene.workload &&
       r.seed === scene.seed &&
-      !!r.build,
+      typeof r.build === 'string' &&
+      /^[0-9a-f]{64}$/.test(r.build),
     'identity',
   )
   check(['cold', 'warm'].includes(r.cache) && Number.isInteger(r.iteration) && r.iteration >= 1, 'cache or iteration')

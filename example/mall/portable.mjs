@@ -52,6 +52,8 @@ export async function portable(data, values) {
     'qa.mjs',
     'browser.mjs',
     'parity.mjs',
+    'visual-regression.mjs',
+    'visual-regression.html',
     'native/platform.mjs',
     'native/play.mjs',
     'tests/escape.jsonl',

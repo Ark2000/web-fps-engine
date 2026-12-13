@@ -55,10 +55,11 @@ export class Dashboard {
           y,
           size * 1.1,
           size * 1.38,
-          (id % 64) * 64,
-          1536 + Math.floor(id / 64) * 80,
-          64,
-          80,
+          // Sample texel centres. At fractional UI scales the first row borders opaque signage.
+          (id % 64) * 64 + 0.5,
+          1536.5 + Math.floor(id / 64) * 80,
+          63,
+          79,
           color,
           alpha,
         )

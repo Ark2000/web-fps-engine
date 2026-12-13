@@ -21,7 +21,10 @@ export async function buildWeb(file = path.join(out, 'After Closing.html')) {
     define: { PAGE_WORKER: JSON.stringify(worker), IDENTITY: JSON.stringify(identity), BUILD: '"__BUILD_HASH__"' },
   })
   const hash = sha256(script.outputFiles[0].contents)
-  const code = script.outputFiles[0].text.replace('__BUILD_HASH__', hash)
+  // esbuild inlines BUILD separately in throughput, sustained and presented export paths.
+  const source = script.outputFiles[0].text
+  if (!source.includes('__BUILD_HASH__')) throw new Error('Missing web build identity')
+  const code = source.replaceAll('__BUILD_HASH__', hash)
   const licenses = ['LICENSE', 'node_modules/@dimforge/rapier3d-compat/LICENSE', 'node_modules/fflate/LICENSE']
     .map((name) => name + '\n' + fs.readFileSync(path.join(root, name), 'utf8'))
     .join('\n')

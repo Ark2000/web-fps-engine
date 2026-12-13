@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AFTER CLOSING · 画质复核</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #091316;
+        --card: #112024;
+        --sub: #9aafaf;
+        --ink: #fff1db;
+        --mint: #8de8cf;
+        --coral: #ff845b;
+        --line: #2f4245;
+        --mono: Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        font:
+          14px/1.5 'Segoe UI',
+          'Microsoft YaHei',
+          sans-serif;
+        color: var(--ink);
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        max-width: 1480px;
+        padding: clamp(14px, 3vw, 44px);
+        margin: auto;
+      }
+      b,
+      strong {
+        font-weight: 600;
+      }
+      header,
+      .brand,
+      nav,
+      .row,
+      .tools,
+      .group,
+      .caption {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header,
+      .row,
+      nav,
+      .caption {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 20px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(21px, 2.7vw, 35px);
+        line-height: 1.15;
+        font-weight: 800;
+        letter-spacing: 0.025em;
+      }
+      h2 {
+        font-size: 17px;
+      }
+      .brand:before {
+        content: '';
+        display: block;
+        width: 30px;
+        aspect-ratio: 1;
+        background: var(--coral);
+        clip-path: polygon(
+          50% 0,
+          80% 8%,
+          100% 36%,
+          92% 70%,
+          70% 92%,
+          40% 100%,
+          8% 78%,
+          0% 42%,
+          16% 11%,
+          50% 0,
+          50% 32%,
+          33% 46%,
+          42% 65%,
+          64% 62%,
+          68% 40%,
+          50% 32%
+        );
+      }
+      .tag,
+      .id,
+      code,
+      .number {
+        font-family: var(--mono);
+      }
+      .tag {
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        color: var(--sub);
+      }
+      .id,
+      .number {
+        color: var(--mint);
+      }
+      .id {
+        font-size: 12px;
+      }
+      #status {
+        border-left: 1px solid var(--line);
+        margin-left: 6px;
+        padding-left: 12px;
+        white-space: nowrap;
+        font: 600 13px var(--mono);
+      }
+      .bad,
+      #error {
+        color: var(--coral);
+      }
+      #error:not(:empty) {
+        padding: 12px 0;
+      }
+      button {
+        padding: 8px 14px;
+        min-height: 38px;
+        background: var(--card);
+        cursor: pointer;
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        font: inherit;
+      }
+      button:hover {
+        border-color: var(--mint);
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--mint);
+        outline-offset: 3px;
+      }
+      button[aria-pressed='true'] {
+        background: var(--mint);
+        color: var(--bg);
+        border-color: var(--mint);
+        font-weight: 600;
+      }
+      nav {
+        margin: 19px 0;
+      }
+      .group {
+        gap: 6px;
+      }
+      .tools {
+        flex-wrap: wrap;
+      }
+      .stage {
+        position: relative;
+        aspect-ratio: 16/9;
+        background: #040909;
+        overflow: hidden;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+      }
+      .stage canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .stage.busy:after {
+        content: '正在校验两帧像素…';
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: var(--mint);
+        background: #081114e0;
+      }
+      canvas[hidden],
+      div[hidden] {
+        display: none;
+      }
+      #after {
+        clip-path: inset(0 0 0 var(--x, 50%));
+      }
+      #cut {
+        position: absolute;
+        background: var(--mint);
+        height: 100%;
+        width: 2px;
+        left: var(--x, 50%);
+        pointer-events: none;
+      }
+      #cut:before {
+        display: grid;
+        place-content: center;
+        position: absolute;
+        top: 50%;
+        transform: translate(-47%, -50%);
+        content: '◂  ▸';
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        font: 700 17px var(--mono);
+        background: var(--mint);
+        color: var(--bg);
+        box-shadow: 0 2px 8px #0007;
+      }
+      #handle {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        cursor: ew-resize;
+        opacity: 0;
+        touch-action: pan-y;
+      }
+      #handle:focus-visible ~ #cut {
+        width: 4px;
+        box-shadow: 0 0 10px #091316;
+      }
+      #left,
+      #right {
+        position: absolute;
+        top: 13px;
+        pointer-events: none;
+        background: #071216e6;
+        color: var(--ink);
+        padding: 5px 9px;
+        border-radius: 3px;
+        font: 12px/1.5 var(--mono);
+      }
+      #left {
+        left: 13px;
+      }
+      #right {
+        right: 13px;
+      }
+      .caption {
+        margin: 9px 0 16px;
+        font-size: 12px;
+        gap: 5px;
+      }
+      p,
+      .caption,
+      small,
+      footer {
+        color: var(--sub);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 304px;
+        gap: 25px;
+        align-items: start;
+      }
+      .stats {
+        border-top: 2px solid var(--mint);
+        padding-top: 13px;
+      }
+      .stats p {
+        font-size: 13px;
+        line-height: 1.7;
+      }
+      .number {
+        display: block;
+        font-size: clamp(31px, 3vw, 44px);
+        line-height: 1.1;
+        padding: 14px 0 5px;
+        letter-spacing: -0.04em;
+      }
+      .subtle,
+      .stat {
+        font-size: 13px;
+      }
+      .stat {
+        padding: 11px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .stat b,
+      .stat code {
+        font-size: 14px;
+      }
+      .stat:last-of-type {
+        margin-bottom: 14px;
+      }
+      .swatch {
+        display: inline-block;
+        background: var(--coral);
+        width: 9px;
+        height: 9px;
+        margin-right: 4px;
+        border-radius: 1px;
+      }
+      #frames {
+        display: grid;
+        gap: 5px;
+        grid-template-columns: repeat(11, minmax(0, 1fr));
+      }
+      #frames button {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 9px 1px;
+        font: 600 13px/1.6 var(--mono);
+      }
+      #frames button span {
+        font-size: 11px;
+        opacity: 0.84;
+      }
+      footer {
+        margin-top: 24px;
+        border-top: 1px solid var(--line);
+        padding-top: 16px;
+        font-size: 12px;
+      }
+      footer p {
+        margin-top: 7px;
+        overflow-wrap: anywhere;
+      }
+      footer code {
+        color: var(--ink);
+      }
+      @media (max-width: 1100px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr) 255px;
+          gap: 16px;
+        }
+        .stat {
+          padding: 9px 0;
+        }
+        .row {
+          gap: 6px;
+        }
+        .stat b,
+        .stat code {
+          font-size: 13px;
+        }
+      }
+      @media (max-width: 900px) {
+        .layout {
+          grid-template-columns: 100%;
+        }
+        .stats {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 0 16px;
+        }
+        .stats h2,
+        .stats p,
+        .stats .amount {
+          grid-column: 1/-1;
+        }
+        .stat {
+          flex-wrap: wrap;
+        }
+        .stat:last-of-type {
+          margin-bottom: 0;
+        }
+        .stats p {
+          margin-top: 12px;
+        }
+      }
+      @media (max-width: 570px) {
+        .tools {
+          gap: 6px;
+        }
+        .group {
+          gap: 4px;
+        }
+        button {
+          padding: 7px 8px;
+          font-size: 12px;
+        }
+        .brand:before {
+          width: 23px;
+        }
+        .tag {
+          letter-spacing: 0.05em;
+          font-size: 10px;
+        }
+        nav {
+          margin: 13px 0;
+        }
+        #frames {
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+        }
+        #frames button {
+          padding: 5px 1px;
+        }
+        .stats {
+          gap: 0 10px;
+        }
+        .stat {
+          flex-direction: column;
+          align-items: flex-start;
+          justify-content: flex-end;
+        }
+        #left,
+        #right {
+          top: 6px;
+          font-size: 10px;
+          padding: 4px 6px;
+        }
+        #left {
+          left: 6px;
+        }
+        #right {
+          right: 6px;
+        }
+        .stage {
+          border-radius: 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <div>
+            <h1>AFTER CLOSING</h1>
+            <div class="tag">JINHAI PLAZA　/　VISUAL REGRESSION</div>
+          </div>
+        </div>
+        <div class="group"><span class="id" id="resolution"></span><span id="status"></span></div>
+      </header>
+      <nav>
+        <div class="tools">
+          <div class="group" id="mode" role="group" aria-label="画面比较方式">
+            <button aria-pressed="true">左右对照</button><button aria-pressed="false">基线</button>
+            <button aria-pressed="false">新版</button><button aria-pressed="false">差异图</button>
+          </div>
+          <button id="zoom" aria-pressed="false">放大最大差异</button>
+        </div>
+        <div class="group">
+          <button id="prev" aria-label="上一帧">←</button><code id="counter"></code
+          ><button id="next" aria-label="下一帧">→</button>
+        </div>
+      </nav>
+      <div id="error" role="alert"></div>
+      <div class="layout">
+        <div>
+          <div class="stage busy" id="stage">
+            <canvas id="before"></canvas><canvas id="after"></canvas>
+            <input
+              type="range"
+              id="handle"
+              min="0"
+              max="100"
+              value="50"
+              aria-label="拖动分隔线，左侧为基线，右侧为新版"
+            />
+            <div id="cut"></div>
+            <div id="left">基线</div>
+            <div id="right">新版</div>
+          </div>
+          <div class="caption"><span id="help"></span><code id="validation"></code></div>
+          <div id="frames" aria-label="选择镜头"></div>
+        </div>
+        <section class="stats" aria-live="polite">
+          <h2 id="pose"></h2>
+          <div class="amount">
+            <b class="number" id="rate"></b>
+            <p id="total"></p>
+          </div>
+          <div class="row stat"><span>每通道平均绝对差</span><b id="avg"></b></div>
+          <div class="row stat"><span>最大差值</span><code id="peak"></code></div>
+          <div class="row stat"><span>峰值坐标</span><code id="coords"></code></div>
+          <div class="row stat"><span>可见实例</span><code id="visible"></code></div>
+          <div class="row stat"><span>提交三角形</span><code id="tris"></code></div>
+          <div class="row stat"><span>本帧结果</span><b id="verdict"></b></div>
+          <p>
+            <span class="swatch"></span>差异图标出任一 RGB 通道相差超过 8 的像素。整帧平均差需低于 1，超限像素占比需低于
+            1%。
+          </p>
+          <p>计数按基线 → 新版排列。三角形包含深度、阴影与全屏处理。固定镜头独立拍摄，采样时间不计入吞吐量。</p>
+        </section>
+      </div>
+      <footer>
+        <div class="row"><b>MALL BENCHMARK V1.0</b><span id="coverage"></span></div>
+        <p>场景指纹　<code id="workload"></code></p>
+        <p>基线引擎　<code id="engineA"></code></p>
+        <p>新版引擎　<code id="engineB"></code></p>
+      </footer>
+    </main>
+    <script id="report" type="application/json">
+      /*RESULTS*/
+    </script>
+    <!--IMAGES-->
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const report = JSON.parse($('report').textContent)
+      const { frames, width: w, height: h } = report
+      const names = ['中庭环视', '购物连廊', '超市货架', '玻璃橱窗', '应急照明', '跨层电梯', '货架坍塌', '返回中庭']
+      const n = (x) => x.toLocaleString('en-US')
+      const stamp = (t) => String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0')
+      const set = (id, v) => ($(id).textContent = v)
+      let index = 0,
+        serial = 0,
+        layout = 0,
+        zoom = false,
+        ready = null
+      set('resolution', report.profile.replace('native', '') + ' · ' + w + ' × ' + h)
+      set('status', frames.filter((f) => f.pass).length + ' / ' + frames.length + (report.complete ? '' : ' · 缺帧'))
+      $('status').classList.toggle('bad', !report.passed)
+      set('coverage', report.complete ? '包含所有指定时点' : '缺少时点 ' + report.missing.join(', ') + ' s')
+      set('workload', report.workload)
+      set('engineA', report.baseline)
+      set('engineB', report.candidate)
+      async function decode(b64) {
+        const input = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const bytes = await new Response(
+          new Blob([input]).stream().pipeThrough(new DecompressionStream('deflate')),
+        ).arrayBuffer()
+        if (bytes.byteLength !== w * h * 4) throw new Error('像素数量异常')
+        return new Uint8ClampedArray(bytes)
+      }
+      async function verify(rgba, expected) {
+        if (!globalThis.crypto?.subtle) return false
+        const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', rgba))
+        const hash = Array.from(bytes, (x) => x.toString(16).padStart(2, '0')).join('')
+        if (hash !== expected) throw new Error('RGBA 帧哈希校验失败')
+        return true
+      }
+      function paint(id, bytes, frame, overlay) {
+        const canvas = $(id)
+        const sw = zoom ? 192 : w,
+          sh = zoom ? 108 : h
+        const ox = zoom ? Math.min(w - sw, Math.max(0, (frame.peakPixel % w) - sw / 2)) : 0
+        const oy = zoom ? Math.min(h - sh, Math.max(0, Math.floor(frame.peakPixel / w) - sh / 2)) : 0
+        canvas.width = sw
+        canvas.height = sh
+        canvas.style.imageRendering = zoom ? 'pixelated' : 'auto'
+        const ctx = canvas.getContext('2d', { alpha: false })
+        if (!overlay) ctx.putImageData(new ImageData(bytes, w, h), -ox, -oy)
+        else {
+          const pixels = new Uint8ClampedArray(bytes)
+          const candidate = ready[1]
+          for (let i = 0; i < bytes.length; i += 4) {
+            const d = Math.max(
+              Math.abs(bytes[i] - candidate[i]),
+              Math.abs(bytes[i + 1] - candidate[i + 1]),
+              Math.abs(bytes[i + 2] - candidate[i + 2]),
+            )
+            if (d > report.tolerance.channelThreshold) {
+              pixels[i] = 255
+              pixels[i + 1] = 92
+              pixels[i + 2] = 45
+            } else {
+              pixels[i] >>= 2
+              pixels[i + 1] >>= 2
+              pixels[i + 2] >>= 2
+            }
+          }
+          ctx.putImageData(new ImageData(pixels, w, h), -ox, -oy)
+        }
+      }
+      function render() {
+        if (!ready) return
+        const frame = frames[index]
+        const split = layout === 0
+        for (const id of ['handle', 'cut', 'after', 'right']) $(id).hidden = !split
+        if (split) paint('after', ready[1], frame, false)
+        paint('before', ready[layout === 2 ? 1 : 0], frame, layout === 3)
+        set('left', ['基线', '基线', '新版', '差异 > 8'][layout])
+        set(
+          'help',
+          (zoom ? '192 × 108 像素原样放大　' : '') +
+            ['拖动分隔线查看两版画面', '原始基线画面', '本次提交画面', '橙红色为超限像素'][layout],
+        )
+        Array.from($('mode').children).forEach((b, i) => b.setAttribute('aria-pressed', String(layout === i)))
+        $('zoom').setAttribute('aria-pressed', String(zoom))
+        set('zoom', zoom ? '返回全图' : '放大最大差异')
+      }
+      async function load(i) {
+        const ticket = ++serial
+        index = (i + frames.length) % frames.length
+        const frame = frames[index]
+        ready = null
+        set('error', '')
+        set('validation', '')
+        $('stage').classList.add('busy')
+        set('counter', String(index + 1).padStart(2, '0') + ' / ' + frames.length)
+        set('pose', frame.phase + '　' + names[Number(frame.phase.slice(1)) - 1] + '　' + stamp(frame.time))
+        set('rate', (frame.fractionOver8 * 100).toFixed(5) + '%')
+        set('total', n(frame.pixelsOver8) + ' / ' + n(w * h) + ' 像素超限')
+        set('avg', frame.meanAbsoluteRgb.toFixed(6))
+        set('peak', frame.max + ' / 255')
+        set('coords', frame.max ? '(' + (frame.peakPixel % w) + ', ' + Math.floor(frame.peakPixel / w) + ')' : '—')
+        set('visible', n(frame.before.visible) + ' → ' + n(frame.after.visible))
+        set('tris', n(frame.before.triangles) + ' → ' + n(frame.after.triangles))
+        set('verdict', frame.pass ? '通过' : '超限')
+        $('verdict').className = frame.pass ? 'id' : 'bad'
+        Array.from($('frames').children).forEach((b, j) => b.setAttribute('aria-pressed', String(index === j)))
+        try {
+          const [a, b] = await Promise.all(
+            $('frame-' + index)
+              .textContent.trim()
+              .split(/\s+/)
+              .map(decode),
+          )
+          if (ticket !== serial) return
+          for (let p = 0; p < a.length; p++) b[p] ^= a[p]
+          const hashes = await Promise.all([verify(a, frame.before.rgba), verify(b, frame.after.rgba)])
+          if (ticket !== serial) return
+          set('validation', hashes.every(Boolean) ? 'SHA-256　已校验' : '当前环境未提供哈希校验')
+          ready = [a, b]
+          render()
+        } catch (error) {
+          if (ticket === serial) {
+            ready = null
+            set('error', error.message)
+            for (const id of ['before', 'after']) $(id).width = 0
+          }
+        } finally {
+          if (ticket === serial) $('stage').classList.remove('busy')
+        }
+      }
+      frames.forEach((frame, i) => {
+        const button = document.createElement('button')
+        button.textContent = frame.phase
+        const time = document.createElement('span')
+        time.textContent = stamp(frame.time)
+        button.append(time)
+        button.onclick = () => load(i)
+        if (!frame.pass) button.className = 'bad'
+        $('frames').append(button)
+      })
+      Array.from($('mode').children).forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            layout = i
+            render()
+          }),
+      )
+      $('handle').oninput = (e) => $('stage').style.setProperty('--x', e.target.value + '%')
+      $('prev').onclick = () => load(index - 1)
+      $('next').onclick = () => load(index + 1)
+      $('zoom').onclick = () => {
+        zoom = !zoom
+        render()
+      }
+      document.addEventListener('keydown', (e) => {
+        if (e.target === $('handle') || e.ctrlKey || e.altKey || e.metaKey) return
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault()
+          load(index + (e.key === 'ArrowLeft' ? -1 : 1))
+        }
+      })
+      load(0)
+    </script>
+  </body>
+</html>

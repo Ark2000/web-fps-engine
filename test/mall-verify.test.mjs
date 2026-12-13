@@ -12,7 +12,7 @@ function pairs() {
         mode: 'throughput',
       },
       profile: 'nativeStandard',
-      build: '1',
+      build: '1'.repeat(64),
       settings: { width: 1280 },
       cache,
       iteration,
@@ -120,6 +120,7 @@ test('Integrity checks preserve valid performance misses and flag broken samples
     unavailable: { physicalGpuBytes: 'not exposed', gpu: 'timestamp queries unavailable' },
   }
   assert.deepEqual(checkCapture(scene, r), [])
+  assert.ok(checkCapture(scene, { ...r, build: '__BUILD_HASH__' }).includes('identity'))
   r.phases.B01.metrics.earlyDepthTriangles = { mean: 130, max: 140 }
   assert.ok(checkCapture(scene, r).includes('B01 depth accounting'))
   delete r.phases.B01.metrics.earlyDepthTriangles
