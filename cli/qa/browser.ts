@@ -72,6 +72,14 @@ export async function resolveTarget(a: Args): Promise<string> {
   return pathToFileURL(abs).href
 }
 
+const NO_POINTER_LOCK_SCRIPT = `(() => {
+  try {
+    Element.prototype.requestPointerLock = function () {
+      return Promise.reject(new DOMException('Pointer lock disabled in automated test', 'NotAllowedError'));
+    };
+  } catch {}
+})();`
+
 export async function newPage(
   browser: Browser,
   a: Args,
@@ -80,6 +88,7 @@ export async function newPage(
     viewport: { width: flagNum(a, 'width', 1280), height: flagNum(a, 'height', 720) },
     deviceScaleFactor: flagNum(a, 'dpr', 1),
   })
+  await context.addInitScript({ content: NO_POINTER_LOCK_SCRIPT })
   await context.addInitScript({ content: INSTRUMENT_SCRIPT })
   const page = await context.newPage()
   const consoleErrors: string[] = []

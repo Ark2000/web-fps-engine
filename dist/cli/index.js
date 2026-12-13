@@ -1312,6 +1312,7 @@ async function newPage(browser, a) {
     viewport: { width: flagNum(a, "width", 1280), height: flagNum(a, "height", 720) },
     deviceScaleFactor: flagNum(a, "dpr", 1)
   });
+  await context.addInitScript({ content: NO_POINTER_LOCK_SCRIPT });
   await context.addInitScript({ content: INSTRUMENT_SCRIPT });
   const page = await context.newPage();
   const consoleErrors = [];
@@ -1345,7 +1346,7 @@ function writeJson(file, data) {
   fs6.mkdirSync(path6.dirname(path6.resolve(file)), { recursive: true });
   fs6.writeFileSync(file, JSON.stringify(data, null, 2));
 }
-var COMMON_ARGS, RIG_ARGS, DEFAULT_READY;
+var COMMON_ARGS, RIG_ARGS, NO_POINTER_LOCK_SCRIPT, DEFAULT_READY;
 var init_browser = __esm({
   "cli/qa/browser.ts"() {
     "use strict";
@@ -1363,6 +1364,13 @@ var init_browser = __esm({
       gpu: ["--enable-gpu", "--enable-gpu-rasterization"],
       swiftshader: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
     };
+    NO_POINTER_LOCK_SCRIPT = `(() => {
+  try {
+    Element.prototype.requestPointerLock = function () {
+      return Promise.reject(new DOMException('Pointer lock disabled in automated test', 'NotAllowedError'));
+    };
+  } catch {}
+})();`;
     DEFAULT_READY = "(window.__wfe && window.__wfe.ready) || (window.__wfeBench && window.__wfeBench.drawFrames > 30)";
   }
 });
