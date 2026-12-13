@@ -1,5 +1,6 @@
 import { Resources } from './device'
 import { Shape } from './geometry'
+import { STRIDE, Surface, type SceneWriter } from './scene'
 
 export const DRAW_SLOTS = Shape.Count * 3
 export const COUNTERS = DRAW_SLOTS * 5
@@ -11,9 +12,58 @@ export interface GpuSample {
   passes: Record<string, number> | null
   visible: number
   triangles: number
+  earlyDepthTriangles: number
   shadowTriangles: number
   nonEmptyDraws: number
   lod: number
+}
+
+/** A bit per indirect topology. Only fully opaque lists can be drawn without testing alpha.
+ * Masked profiles can also appear in the reduced topology. Mesh and material identities
+ * are fixed at scene compilation, even for transforms that move between pages. */
+export function solidDepthMask(scene: SceneWriter) {
+  let opaque = ((1 << Shape.Count) - 1) & ~(1 << Shape.Glass) & ~(1 << Shape.Card)
+  for (let i = 0; i < scene.count * STRIDE; i += STRIDE) {
+    const surface = scene.materials[scene.data[i + 12]].surface
+    if (surface !== Surface.Leaf && surface !== Surface.Mark) continue
+    const shape = scene.bank.meshes[scene.data[i + 7]].shape
+    opaque &= ~(1 << shape)
+    if (shape === Shape.Profile) opaque &= ~(1 << Shape.Low)
+  }
+  return opaque
+}
+
+/** All passes share the indirect lists. Count depth submissions again without
+ * counting the underlying scene instance twice. */
+export function drawTotals(counts: Uint32Array, depthMask: number, directTriangles: number, directDraws: number) {
+  let visible = 0,
+    triangles = directTriangles,
+    nonEmptyDraws = directDraws,
+    lod = 0,
+    earlyDepthTriangles = 0,
+    shadowTriangles = 0
+  for (let i = 0; i < DRAW_SLOTS; i++) {
+    const n = counts[5 * i + 1],
+      tris = (counts[5 * i] * n) / 3
+    if (i < Shape.Count) {
+      visible += n
+      if (depthMask & (1 << i)) {
+        earlyDepthTriangles += tris
+        if (n) nonEmptyDraws++
+      }
+    } else shadowTriangles += tris
+    if (i === Shape.Low) lod = n
+    triangles += tris
+    if (n) nonEmptyDraws++
+  }
+  return {
+    visible,
+    triangles: triangles + earlyDepthTriangles,
+    earlyDepthTriangles,
+    shadowTriangles,
+    nonEmptyDraws,
+    lod,
+  }
 }
 
 /** GPU measurements come back after submission and are associated with the frame that issued them.
@@ -51,6 +101,7 @@ export class Counters {
     indirect: GPUBuffer,
     directTriangles: number,
     directDraws: number,
+    depthMask: number,
   ): Promise<GpuSample> {
     const target = this.pool.pop()
     if (!target) throw new Error('Too many frames in flight. Await an earlier submission before rendering again.')
@@ -66,20 +117,7 @@ export class Counters {
       .then(() => {
         const result = target.getMappedRange()
         const counts = new Uint32Array(result, 0, COUNTERS)
-        let visible = 0,
-          triangles = directTriangles,
-          nonEmptyDraws = directDraws,
-          lod = 0,
-          shadowTriangles = 0
-        for (let i = 0; i < DRAW_SLOTS; i++) {
-          const n = counts[5 * i + 1],
-            tris = (counts[5 * i] * n) / 3
-          if (i < Shape.Count) visible += n
-          else shadowTriangles += tris
-          if (i === Shape.Low) lod = n
-          triangles += tris
-          if (n) nonEmptyDraws++
-        }
+        const submissions = drawTotals(counts, depthMask, directTriangles, directDraws)
         let gpuMs: number | null = null
         let passes: Record<string, number> | null = null
         if (this.queries) {
@@ -95,7 +133,7 @@ export class Counters {
             passes = null
           }
         }
-        return { gpuMs, passes, visible, triangles, shadowTriangles, nonEmptyDraws, lod }
+        return { gpuMs, passes, ...submissions }
       })
       .finally(() => {
         target.unmap()

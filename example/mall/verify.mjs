@@ -112,6 +112,14 @@ export function checkCapture(scene, r) {
     )
     if (z.gpuMs)
       check(p.adapter.timestamps && x.gpuPassMs?.opaque && x.gpuPassMs?.post && z.gpuMs.max > 0, label + ' timestamps')
+    if (z.earlyDepthTriangles) {
+      const depth = z.earlyDepthTriangles
+      check(
+        depth.mean >= 0 && depth.mean + z.shadowTriangles.mean <= z.triangles.mean + 0.001,
+        label + ' depth accounting',
+      )
+      if (depth.max > 0 && z.gpuMs) check(x.gpuPassMs?.earlyDepth, label + ' depth timestamp')
+    }
   }
   checkInterval(a, 'all')
   let first = 0,

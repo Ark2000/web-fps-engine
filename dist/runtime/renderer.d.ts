@@ -70,7 +70,10 @@ export declare class SceneRenderer {
     private readonly hierarchy;
     private pyramidPasses;
     private occlusion;
+    private readonly depthMask;
+    private earlyDepth;
     private color;
+    private masked;
     private transparency;
     private cast;
     private extract;

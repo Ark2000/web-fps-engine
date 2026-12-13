@@ -65,6 +65,12 @@ The building spans 200 × 150 m with five above-ground floors, two basements, 14
 
 Source triangles sum full-detail geometry across placed instances. Two packed textures hold the referenced artwork regions. The per-frame submitted triangle count includes structure depth, shadows, surfaces and post-processing. Draws, nonempty commands and switches are measured outputs.
 
+### Renderer revision with early depth
+
+This revision keeps the locked v1.0 workload. It draws solid indirect lists into full-resolution depth ahead of clustered lighting. The prepass and colour pass share invariant clip positions and identical LOD blending. A two-unit bias on the prepass lets the original strict depth test resolve coplanar surfaces. Masked materials keep their alpha test. An affected mesh topology and its lower LOD both skip the prepass. Treat mesh and material assignments as fixed when compiling a scene.
+
+The GPU trace exposes `earlyDepth` time and `metrics.earlyDepthTriangles`. Submitted triangle totals and draw counts include this extra work. Each visible instance counts once. Compare the complete GPU span and frame intervals to the reference revision. Separate builds go into separate output directories.
+
 ## Benchmark protocol
 
 ```sh

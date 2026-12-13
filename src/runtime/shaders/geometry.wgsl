@@ -23,8 +23,10 @@ struct Light {
 @group(0) @binding(14) var probeFilter: sampler;
 @group(0) @binding(15) var grounding: texture_2d_array<f32>;
 
+// Early depth and surface shading must generate the same clip coordinates.
+override ALPHA_TEST: bool = true;
 struct Raster {
-  @builtin(position) position: vec4f,
+  @invariant @builtin(position) position: vec4f,
   @location(0) world: vec3f,
   @location(1) normal: vec3f,
   @location(2) uv: vec2f,
@@ -165,7 +167,7 @@ fn brdf(n: vec3f, v: vec3f, l: vec3f, roughness: f32, f0: vec3f, diffuse: vec3f)
     let scale=(size-4.)/vec2f(4096,2048);
     let coord=(offset+2.)/vec2f(4096,2048)+uv*scale;
     let ink=textureSampleGrad(signs,paper,coord,dx*scale,dy*scale);
-    if ((kind==11u && ink.a<0.44) || (kind==14u && ink.a<0.4)) { discard; }
+    if (ALPHA_TEST && ((kind==11u && ink.a<0.44) || (kind==14u && ink.a<0.4))) { discard; }
     base*=ink.rgb;
   }
   if (kind==1u || kind==3u) {

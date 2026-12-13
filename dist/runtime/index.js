@@ -557,7 +557,7 @@ var LightGrid = class {
 var common_default = "struct View {\n  eyeTime: vec4f,\n  forwardNear: vec4f, // xyz forward, w selected lamp range\n  rightTan: vec4f,\n  upTan: vec4f,\n  screenLodCapacity: vec4f,\n  // Global indirect scale, fixture scale, emergency circuit, flashlight.\n  power: vec4f,\n  localLamp: vec4f,\n  gridOrigin: vec4f,\n  gridCell: vec4f,\n  gridExtent: vec4f,\n  depthPyramid: vec4f,\n  fog: vec4f,\n  roof: vec4f, // xyz skylight centre, w minimum floor\n  roofGrid: vec4f, // xy half extents, zw mullion pitch\n  sunSlope: vec4f,\n  lens: vec4f, // xyz projector lens, w throw\n  axis: vec4f,\n  screen: vec4f,\n}\nstruct ObjectData {\n  sphere: vec4f,\n  sizeMesh: vec4f,\n  rotation: vec4f,\n  finish: vec4f,\n}\nstruct Vertex {\n  x: vec4f,\n  y: vec4f,\n}\n@group(0) @binding(0) var<uniform> view: View;\nconst NEAR = 0.06;\nconst FAR = 255.;\nconst ZSCALE = FAR / (FAR - NEAR);\nconst LIGHT_NEAR = 0.14;\nconst LIGHT_FAR = 38.;\nconst LIGHT_TAN = 1.78;\n\nfn rotate(q: vec4f, v: vec3f) -> vec3f {\n  return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v);\n}\nfn cameraSpace(pos: vec3f) -> vec3f {\n  let to = pos - view.eyeTime.xyz;\n  return vec3f(dot(to, view.rightTan.xyz), dot(to, view.upTan.xyz), dot(to, view.forwardNear.xyz));\n}\nfn project(c: vec3f) -> vec4f {\n  return vec4f(c.x/view.rightTan.w, c.y/view.upTan.w, (c.z - NEAR)*ZSCALE, c.z);\n}\nfn projectUV(c: vec3f) -> vec2f {\n  return vec2f(c.x/view.rightTan.w, -c.y/view.upTan.w) * (0.5/max(0.001,c.z)) + 0.5;\n}\nfn linearZ(z: f32) -> f32 {\n  return NEAR * ZSCALE / max(0.00001,ZSCALE-z);\n}\nfn lightSpace(pos: vec3f, torch: bool) -> vec3f {\n  if (torch) {\n    let v = cameraSpace(pos);\n    return vec3f(v.xy/0.69, v.z);\n  }\n  let to = pos - view.localLamp.xyz;\n  return vec3f(to.x/LIGHT_TAN,-to.z/LIGHT_TAN,-to.y);\n}\nfn lightClip(p: vec3f, torch: bool) -> vec4f {\n  let c = lightSpace(p,torch);\n  return vec4f(c.xy, (c.z-LIGHT_NEAR)*(LIGHT_FAR/(LIGHT_FAR-LIGHT_NEAR)), c.z);\n}\nstruct ScreenVertex {\n  @builtin(position) pos: vec4f,\n  @location(0) uv: vec2f,\n}\n@vertex fn fullscreen(@builtin(vertex_index) i: u32) -> ScreenVertex {\n  let uv=vec2f(f32((i<<1u) & 2u), f32(i & 2u));\n  return ScreenVertex(vec4f(2.*uv.x-1.,1.-2.*uv.y,0.,1.),uv);\n}\n";
 
 // src/runtime/shaders/geometry.wgsl
-var geometry_default = "struct Material {\n  albedo: vec4f,\n  params: vec4f,\n}\nstruct Light {\n  position: vec4f,\n  color: vec4f,\n  circuit: vec4f,\n}\n@group(0) @binding(1) var<storage,read> objects: array<ObjectData>;\n@group(0) @binding(2) var<storage,read> meshes: array<vec2u>;\n@group(0) @binding(3) var<storage,read> vertices: array<Vertex>;\n@group(0) @binding(4) var<storage,read> selection: array<u32>;\n@group(0) @binding(5) var<storage,read> materials: array<Material>;\n@group(0) @binding(6) var<storage,read> lamps: array<Light>;\n@group(0) @binding(7) var<storage,read> clusters: array<u32>;\n@group(0) @binding(8) var stock: texture_2d<f32>;\n@group(0) @binding(9) var signs: texture_2d<f32>;\n@group(0) @binding(10) var paper: sampler;\n@group(0) @binding(11) var shadows: texture_depth_2d;\n@group(0) @binding(12) var shadowFilter: sampler_comparison;\n@group(0) @binding(13) var probes: texture_3d<f32>;\n@group(0) @binding(14) var probeFilter: sampler;\n@group(0) @binding(15) var grounding: texture_2d_array<f32>;\n\nstruct Raster {\n  @builtin(position) position: vec4f,\n  @location(0) world: vec3f,\n  @location(1) normal: vec3f,\n  @location(2) uv: vec2f,\n  @location(3) @interpolate(flat) paint: vec4f,\n}\nfn transform(obj: ObjectData, v: Vertex) -> vec3f {\n  return rotate(obj.rotation,v.x.xyz*obj.sizeMesh.xyz)+obj.sphere.xyz;\n}\n// baseVertex encodes the list number. Fixed topology offsets keep the indirect\n// buffer portable to WebGPU adapters without non-zero indirect firstInstance.\nfn choose(vi: u32, ii: u32) -> ObjectData {\n  let slot=vi/512u;\n  let packed=selection[slot*u32(view.screenLodCapacity.w)+ii];\n  var object=objects[packed & 0xffffffu];\n  // The radius has served its purpose after visibility. Reuse this local field for LOD blending.\n  object.sphere.w=f32(packed>>24u)/255.;\n  return object;\n}\nfn point(obj: ObjectData, vi: u32) -> Vertex {\n  let first=meshes[u32(obj.sizeMesh.w)].y;\n  let index=vi%512u;\n  let fine=vertices[first+index];\n  if (obj.sphere.w==0.) {return fine;}\n  let row=index/17u;\n  let column=(index%17u)&0xfffffffeu;\n  let coarseRow=select(select(0u,2u,row>0u),select(6u,8u,row==8u),row>=5u);\n  let coarse=vertices[first+coarseRow*17u+column];\n  return Vertex(mix(fine.x,coarse.x,obj.sphere.w),mix(fine.y,coarse.y,obj.sphere.w));\n}\n@vertex fn occluder(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4f {\n  return project(cameraSpace(transform(objects[selection[ii]],vertices[vi])));\n}\n@vertex fn shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4f {\n  let obj=choose(vi,ii);\n  return lightClip(transform(obj,point(obj,vi)),vi/512u<12u);\n}\n@vertex fn surface(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Raster {\n  let obj=choose(vi,ii);\n  let v=point(obj,vi);\n  let p=transform(obj,v);\n  let n=normalize(rotate(obj.rotation,vec3f(v.x.w,v.y.xy)/obj.sizeMesh.xyz));\n  return Raster(project(cameraSpace(p)),p,n,v.y.zw,obj.finish);\n}\n\nfn noise(p: vec2f) -> f32 {\n  var p3=fract(vec3f(p.xyx)*vec3f(0.1031,0.1030,0.0973));\n  p3+=dot(p3,p3.yzx+33.33);\n  return fract((p3.x+p3.y)*p3.z);\n}\nfn grain(p: vec2f) -> f32 {\n  let v=floor(p);\n  let s=smoothstep(vec2f(0.),vec2f(1.),fract(p));\n  return mix(mix(noise(v),noise(v+vec2f(1,0)),s.x),mix(noise(v+vec2f(0,1)),noise(v+1.),s.x),s.y);\n}\nfn environment(p: vec3f, r: vec3f, roughness: f32) -> vec3f {\n  let zenith=smoothstep(-0.4,0.65,r.y);\n  let sky=mix(vec3f(0.1,0.071,0.052),vec3f(0.69,0.79,0.87),zenith);\n  let pos=(p-view.gridOrigin.xyz)/(view.gridCell.xyz*view.gridExtent.xyz);\n  let bounced=textureSampleLevel(probes,probeFilter,pos,0.).rgb;\n  let beams=pow(max(0.,cos((p.x+r.x*9.+p.z+r.z*9.)*0.89)),22.);\n  return (sky*0.45+bounced*0.7+vec3f(0.99,0.7,0.42)*beams*zenith*(1.-roughness))*view.power.x;\n}\n\nfn indirect(p: vec3f, n: vec3f) -> vec3f {\n  let pos=(p-view.gridOrigin.xyz)/(view.gridCell.xyz*view.gridExtent.xyz);\n  let probe=textureSampleLevel(probes, probeFilter,pos,0.).rgb;\n  let hemi=mix(vec3f(0.044,0.036,0.031),vec3f(0.16,0.19,0.23),n.y*0.5+0.5);\n  var sun=vec3f(0.);\n  if (view.roofGrid.x>0. && p.y>=view.roof.w-1.) {\n  let local=p.xz-view.roof.xz;\n  let room=view.roofGrid.xy-abs(local);\n  let skylight=smoothstep(0.,6.,min(room.x,room.y)+2.)*smoothstep(-1.,0.,p.y-view.roof.w);\n  // Project the roof grid through the shaft. The penumbra widens toward the ground.\n  let h=max(0.,view.roof.y-p.y);\n  let hit=local+view.sunSlope.xy*h;\n  let edge=view.roofGrid.xy-abs(hit);\n  let aperture=smoothstep(0.,3.,min(edge.y-0.2,edge.x-0.1));\n  let beam=abs(fract(hit/view.roofGrid.zw+0.5)-0.5);\n  let blur=0.021+h*0.0019;\n  let stripe=smoothstep(0.,blur,beam.x-0.021)*smoothstep(0.,blur,beam.y-0.028);\n  let l=normalize(vec3f(view.sunSlope.x,1.,view.sunSlope.y));\n  sun=vec3f(0.65,0.67,0.66)*skylight*aperture*(0.4+0.6*stripe)*max(dot(n,l),0.);\n  }\n  return (hemi+probe*1.16+sun)*view.power.x+vec3f(0.081,0.009,0.006)*view.power.z;\n}\nfn sampleShadow(world: vec3f, n: vec3f, torch: bool) -> f32 {\n  let c=lightClip(world+n*0.018,torch);\n  let proj=c.xyz/max(0.001,c.w);\n  if (max(abs(proj.x),abs(proj.y))>=0.994 || proj.z<0. || proj.z>=1.) { return 1.; }\n  let uv=proj.xy*vec2f(0.25,-0.5)+vec2f(select(0.75,0.25,torch),0.5);\n  return textureSampleCompareLevel(shadows,shadowFilter,uv,proj.z-0.00028);\n}\nfn fresnel(f0: vec3f, cosTheta: f32) -> vec3f {\n  return f0+(1.-f0)*pow(saturate(1.-cosTheta),5.);\n}\n// Cook-Torrance, GGX distribution, Schlick masking and energy-conserving diffuse.\nfn brdf(n: vec3f, v: vec3f, l: vec3f, roughness: f32, f0: vec3f, diffuse: vec3f) -> vec3f {\n  let h=normalize(l+v);\n  let nl=saturate(dot(n,l));\n  let nv=max(dot(n,v),0.002);\n  let nh=saturate(dot(n,h));\n  let a=roughness*roughness;\n  let a2=a*a;\n  let k=(roughness+1.)*(roughness+1.)*0.125;\n  let t=nh*nh*(a2-1.)+1.;\n  let D=a2/(3.14159265*t*t+0.000001);\n  let G=0.25/((nv*(1.-k)+k)*(nl*(1.-k)+k));\n  let F=fresnel(f0,dot(h,v));\n  return ((1.-F)*diffuse*0.31831+min(12.,D*G)*F)*nl;\n}\n\n@fragment fn shade(in: Raster, @builtin(front_facing) front: bool) -> @location(0) vec4f {\n  let p=in.world;\n  let mat=materials[u32(in.paint.x)];\n  let tile=u32(in.paint.y);\n  let kind=u32(mat.params.z);\n  let n=normalize(select(-in.normal,in.normal,front));\n  let v=normalize(view.eyeTime.xyz-p);\n  let uv=in.uv;\n  let dx=dpdx(uv);\n  let dy=dpdy(uv);\n  let mapped=select(p.xz,vec2f(select(p.x,p.z,abs(n.x)>0.7),p.y),abs(n.y)<0.6);\n  let footprint=fwidth(mapped);\n  var base=mat.albedo.rgb;\n  var rough=max(0.075,mat.albedo.w);\n  var emission=mat.params.y;\n  let metal=mat.params.x;\n  if (tile>=128u) {\n    let i=tile-128u;\n    let scale=vec2f(58./2048.,58./3072.);\n    let coord=(vec2f(f32(i%32u),f32(i/32u))*64.+3.)/vec2f(2048,3072)+uv*scale;\n    base*=textureSampleGrad(stock,paper,coord,dx*scale,dy*scale).rgb;\n  } else if (tile>0u) {\n    let j=tile-1u;\n    var offset=vec2f(f32(j%8u)*512.,f32(j/8u)*128.);\n    var size=vec2f(512,128);\n    if (tile>=65u) { offset=vec2f(f32(tile-65u)*256.,1024.); size=vec2f(256,512); }\n    let scale=(size-4.)/vec2f(4096,2048);\n    let coord=(offset+2.)/vec2f(4096,2048)+uv*scale;\n    let ink=textureSampleGrad(signs,paper,coord,dx*scale,dy*scale);\n    if ((kind==11u && ink.a<0.44) || (kind==14u && ink.a<0.4)) { discard; }\n    base*=ink.rgb;\n  }\n  if (kind==1u || kind==3u) {\n    let marble=grain(mapped*0.91)+0.43*grain(mapped*5.);\n    let vein=smoothstep(0.73,1.,cos(6.1*marble+mapped.x*2.5+mapped.y*1.7));\n    base*=0.89+0.13*marble-0.11*vein;\n    if (kind==3u) {\n      let st=mapped/1.6;\n      let edge=(0.5-abs(fract(st)-0.5))*1.6;\n      let joint=smoothstep(vec2f(0.),footprint+0.003,vec2f(0.009)+footprint*0.34-edge);\n      let fade=saturate(1.-max(footprint.x,footprint.y)*3.);\n      base*=1.-0.61*max(joint.x,joint.y)*fade-0.038*noise(floor(st));\n      rough+=0.055*vein;\n    }\n  }\n  if (kind==2u) {\n    let band=grain(vec2f(mapped.x*2.8,mapped.y*57.+2.7*sin(mapped.x*2.8)));\n    base*=0.71+0.44*band;\n  }\n  if (kind==6u || kind==4u || kind==5u) {\n    base*=0.84+0.12*grain(mapped*18.)+0.15*grain(mapped*75.);\n    if (kind==5u) { base*=0.87+0.13*abs(sin(mapped.x*77.)*cos(mapped.y*58.)); }\n  }\n  if (kind==10u) {\n    emission*=0.84+0.16*sin(view.eyeTime.w*4.+p.x*0.5)+0.38*smoothstep(0.91,1.,fract(uv.y+view.eyeTime.w*0.18));\n    base*=0.86+0.14*sin(uv.y*420.);\n  }\n  let diffuse=base*(1.-metal);\n  let f0=mix(vec3f(0.041),base,metal);\n  var ao=in.paint.z;\n  let floorBand=(p.y-view.gridOrigin.y+0.075)/view.gridCell.y;\n  let localY=fract(floorBand)*view.gridCell.y-0.075;\n  if (localY<0.9) {\n    let groundUV=(p.xz-view.gridOrigin.xz)/(view.gridCell.xz*view.gridExtent.xz);\n    let baked=textureSampleLevel(grounding,probeFilter,groundUV,i32(floor(floorBand)),0.).r;\n    ao*=mix(baked,1.,smoothstep(0.,0.9,localY));\n  }\n  let refl=reflect(-v,n);\n  var color=diffuse*indirect(p,n)*ao;\n  let spec=fresnel(f0,max(0.,dot(n,v)));\n  color+=environment(p,refl,rough)*spec*(1.-0.68*rough)*ao;\n  let cell=vec3u(clamp(floor((p+n*0.1-view.gridOrigin.xyz)/view.gridCell.xyz),vec3f(0.),view.gridExtent.xyz-1.));\n  let offset=((cell.z*u32(view.gridExtent.y)+cell.y)*u32(view.gridExtent.x)+cell.x)*2u;\n  let start=clusters[offset];\n  let end=start+clusters[offset+1u];\n  for (var i=start;i<end;i++) {\n    let id=clusters[i];\n    let lamp=lamps[id];\n    let toLight=lamp.position.xyz-p;\n    let d2=dot(toLight,toLight);\n    let atten=1.-d2/(lamp.position.w*lamp.position.w);\n    if (atten<=0. || dot(toLight,n)<=0.) {continue;}\n    let l=toLight*inverseSqrt(max(0.00001,d2));\n    var intensity=lamp.color.w*atten*atten/(1.+d2);\n    if (lamp.circuit.x>0.) {\n      intensity*=smoothstep(lamp.circuit.x-0.26,lamp.circuit.x+0.1,l.y);\n    }\n    if (id==u32(view.localLamp.w)) { intensity*=sampleShadow(p,n,false); }\n    var light=lamp.color.rgb*view.power.y;\n    if (lamp.circuit.y==1.) { light*=0.45+0.55*sin(view.eyeTime.w*3.+lamp.position.z)*sin(view.eyeTime.w*3.+lamp.position.z); }\n    if (lamp.circuit.y==2.) { light=lamp.color.rgb; }\n    if ((id%3u)==0u) {\n      light+=vec3f(2.5,0.09,0.03)*view.power.z*(0.72+0.28*sin(view.eyeTime.w*4.5+f32(id%7u)));\n    }\n    color+=brdf(n,v,l,rough,f0,diffuse)*light*intensity;\n  }\n  if (view.power.w>0.) {\n    let radius=distance(view.eyeTime.xyz,p);\n    let alignment=dot(-v,view.forwardNear.xyz);\n    let cone=smoothstep(0.842,0.976,alignment)*(0.73+0.27*smoothstep(0.973,0.998,alignment));\n    let intensity=130.*cone/(1.+radius*radius)*sampleShadow(p,n,true);\n    color+=brdf(n,v,v,rough,f0,diffuse)*vec3f(0.94,0.98,1.)*intensity*view.power.w;\n  }\n  color*=0.43+0.57*ao;\n  var emitPower=select(view.power.y,1.,kind==15u);\n  if (kind==8u || kind==10u) {\n    let retained=smoothstep(0.005,0.064,view.power.y);\n    emitPower+=max(0.,0.32-view.power.y)*retained*step(0.43,fract(f32(tile)*0.618));\n  }\n  color+=base*emission*emitPower;\n  let strength=select(0.,clamp((1.-rough)*0.39+metal*0.24,0.,0.85),kind==3u || kind==12u || kind==13u || metal>0.58);\n  return vec4f(max(color,vec3f(0.)),strength);\n}\n\n// Accumulate radiance and optical depth. Order-independent transmission retains overlapping glass layers.\n@fragment fn glass(in: Raster) -> @location(0) vec4f {\n  let mat=materials[u32(in.paint.x)];\n  let v=normalize(view.eyeTime.xyz-in.world);\n  let n=normalize(in.normal);\n  let edge=pow(1.-abs(dot(n,v)),4.);\n  let env=environment(in.world,reflect(-v,n),0.08);\n  let opacity=min(0.82,mat.params.w+0.54*edge);\n  let optical=-log(1.-opacity);\n  let tint=mat.albedo.rgb*(0.34*view.power.x+0.06)+env*(0.45+edge);\n  return vec4f(tint*optical,optical);\n}\n";
+var geometry_default = "struct Material {\n  albedo: vec4f,\n  params: vec4f,\n}\nstruct Light {\n  position: vec4f,\n  color: vec4f,\n  circuit: vec4f,\n}\n@group(0) @binding(1) var<storage,read> objects: array<ObjectData>;\n@group(0) @binding(2) var<storage,read> meshes: array<vec2u>;\n@group(0) @binding(3) var<storage,read> vertices: array<Vertex>;\n@group(0) @binding(4) var<storage,read> selection: array<u32>;\n@group(0) @binding(5) var<storage,read> materials: array<Material>;\n@group(0) @binding(6) var<storage,read> lamps: array<Light>;\n@group(0) @binding(7) var<storage,read> clusters: array<u32>;\n@group(0) @binding(8) var stock: texture_2d<f32>;\n@group(0) @binding(9) var signs: texture_2d<f32>;\n@group(0) @binding(10) var paper: sampler;\n@group(0) @binding(11) var shadows: texture_depth_2d;\n@group(0) @binding(12) var shadowFilter: sampler_comparison;\n@group(0) @binding(13) var probes: texture_3d<f32>;\n@group(0) @binding(14) var probeFilter: sampler;\n@group(0) @binding(15) var grounding: texture_2d_array<f32>;\n\n// Early depth and surface shading must generate the same clip coordinates.\noverride ALPHA_TEST: bool = true;\nstruct Raster {\n  @invariant @builtin(position) position: vec4f,\n  @location(0) world: vec3f,\n  @location(1) normal: vec3f,\n  @location(2) uv: vec2f,\n  @location(3) @interpolate(flat) paint: vec4f,\n}\nfn transform(obj: ObjectData, v: Vertex) -> vec3f {\n  return rotate(obj.rotation,v.x.xyz*obj.sizeMesh.xyz)+obj.sphere.xyz;\n}\n// baseVertex encodes the list number. Fixed topology offsets keep the indirect\n// buffer portable to WebGPU adapters without non-zero indirect firstInstance.\nfn choose(vi: u32, ii: u32) -> ObjectData {\n  let slot=vi/512u;\n  let packed=selection[slot*u32(view.screenLodCapacity.w)+ii];\n  var object=objects[packed & 0xffffffu];\n  // The radius has served its purpose after visibility. Reuse this local field for LOD blending.\n  object.sphere.w=f32(packed>>24u)/255.;\n  return object;\n}\nfn point(obj: ObjectData, vi: u32) -> Vertex {\n  let first=meshes[u32(obj.sizeMesh.w)].y;\n  let index=vi%512u;\n  let fine=vertices[first+index];\n  if (obj.sphere.w==0.) {return fine;}\n  let row=index/17u;\n  let column=(index%17u)&0xfffffffeu;\n  let coarseRow=select(select(0u,2u,row>0u),select(6u,8u,row==8u),row>=5u);\n  let coarse=vertices[first+coarseRow*17u+column];\n  return Vertex(mix(fine.x,coarse.x,obj.sphere.w),mix(fine.y,coarse.y,obj.sphere.w));\n}\n@vertex fn occluder(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4f {\n  return project(cameraSpace(transform(objects[selection[ii]],vertices[vi])));\n}\n@vertex fn shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4f {\n  let obj=choose(vi,ii);\n  return lightClip(transform(obj,point(obj,vi)),vi/512u<12u);\n}\n@vertex fn surface(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Raster {\n  let obj=choose(vi,ii);\n  let v=point(obj,vi);\n  let p=transform(obj,v);\n  let n=normalize(rotate(obj.rotation,vec3f(v.x.w,v.y.xy)/obj.sizeMesh.xyz));\n  return Raster(project(cameraSpace(p)),p,n,v.y.zw,obj.finish);\n}\n\nfn noise(p: vec2f) -> f32 {\n  var p3=fract(vec3f(p.xyx)*vec3f(0.1031,0.1030,0.0973));\n  p3+=dot(p3,p3.yzx+33.33);\n  return fract((p3.x+p3.y)*p3.z);\n}\nfn grain(p: vec2f) -> f32 {\n  let v=floor(p);\n  let s=smoothstep(vec2f(0.),vec2f(1.),fract(p));\n  return mix(mix(noise(v),noise(v+vec2f(1,0)),s.x),mix(noise(v+vec2f(0,1)),noise(v+1.),s.x),s.y);\n}\nfn environment(p: vec3f, r: vec3f, roughness: f32) -> vec3f {\n  let zenith=smoothstep(-0.4,0.65,r.y);\n  let sky=mix(vec3f(0.1,0.071,0.052),vec3f(0.69,0.79,0.87),zenith);\n  let pos=(p-view.gridOrigin.xyz)/(view.gridCell.xyz*view.gridExtent.xyz);\n  let bounced=textureSampleLevel(probes,probeFilter,pos,0.).rgb;\n  let beams=pow(max(0.,cos((p.x+r.x*9.+p.z+r.z*9.)*0.89)),22.);\n  return (sky*0.45+bounced*0.7+vec3f(0.99,0.7,0.42)*beams*zenith*(1.-roughness))*view.power.x;\n}\n\nfn indirect(p: vec3f, n: vec3f) -> vec3f {\n  let pos=(p-view.gridOrigin.xyz)/(view.gridCell.xyz*view.gridExtent.xyz);\n  let probe=textureSampleLevel(probes, probeFilter,pos,0.).rgb;\n  let hemi=mix(vec3f(0.044,0.036,0.031),vec3f(0.16,0.19,0.23),n.y*0.5+0.5);\n  var sun=vec3f(0.);\n  if (view.roofGrid.x>0. && p.y>=view.roof.w-1.) {\n  let local=p.xz-view.roof.xz;\n  let room=view.roofGrid.xy-abs(local);\n  let skylight=smoothstep(0.,6.,min(room.x,room.y)+2.)*smoothstep(-1.,0.,p.y-view.roof.w);\n  // Project the roof grid through the shaft. The penumbra widens toward the ground.\n  let h=max(0.,view.roof.y-p.y);\n  let hit=local+view.sunSlope.xy*h;\n  let edge=view.roofGrid.xy-abs(hit);\n  let aperture=smoothstep(0.,3.,min(edge.y-0.2,edge.x-0.1));\n  let beam=abs(fract(hit/view.roofGrid.zw+0.5)-0.5);\n  let blur=0.021+h*0.0019;\n  let stripe=smoothstep(0.,blur,beam.x-0.021)*smoothstep(0.,blur,beam.y-0.028);\n  let l=normalize(vec3f(view.sunSlope.x,1.,view.sunSlope.y));\n  sun=vec3f(0.65,0.67,0.66)*skylight*aperture*(0.4+0.6*stripe)*max(dot(n,l),0.);\n  }\n  return (hemi+probe*1.16+sun)*view.power.x+vec3f(0.081,0.009,0.006)*view.power.z;\n}\nfn sampleShadow(world: vec3f, n: vec3f, torch: bool) -> f32 {\n  let c=lightClip(world+n*0.018,torch);\n  let proj=c.xyz/max(0.001,c.w);\n  if (max(abs(proj.x),abs(proj.y))>=0.994 || proj.z<0. || proj.z>=1.) { return 1.; }\n  let uv=proj.xy*vec2f(0.25,-0.5)+vec2f(select(0.75,0.25,torch),0.5);\n  return textureSampleCompareLevel(shadows,shadowFilter,uv,proj.z-0.00028);\n}\nfn fresnel(f0: vec3f, cosTheta: f32) -> vec3f {\n  return f0+(1.-f0)*pow(saturate(1.-cosTheta),5.);\n}\n// Cook-Torrance, GGX distribution, Schlick masking and energy-conserving diffuse.\nfn brdf(n: vec3f, v: vec3f, l: vec3f, roughness: f32, f0: vec3f, diffuse: vec3f) -> vec3f {\n  let h=normalize(l+v);\n  let nl=saturate(dot(n,l));\n  let nv=max(dot(n,v),0.002);\n  let nh=saturate(dot(n,h));\n  let a=roughness*roughness;\n  let a2=a*a;\n  let k=(roughness+1.)*(roughness+1.)*0.125;\n  let t=nh*nh*(a2-1.)+1.;\n  let D=a2/(3.14159265*t*t+0.000001);\n  let G=0.25/((nv*(1.-k)+k)*(nl*(1.-k)+k));\n  let F=fresnel(f0,dot(h,v));\n  return ((1.-F)*diffuse*0.31831+min(12.,D*G)*F)*nl;\n}\n\n@fragment fn shade(in: Raster, @builtin(front_facing) front: bool) -> @location(0) vec4f {\n  let p=in.world;\n  let mat=materials[u32(in.paint.x)];\n  let tile=u32(in.paint.y);\n  let kind=u32(mat.params.z);\n  let n=normalize(select(-in.normal,in.normal,front));\n  let v=normalize(view.eyeTime.xyz-p);\n  let uv=in.uv;\n  let dx=dpdx(uv);\n  let dy=dpdy(uv);\n  let mapped=select(p.xz,vec2f(select(p.x,p.z,abs(n.x)>0.7),p.y),abs(n.y)<0.6);\n  let footprint=fwidth(mapped);\n  var base=mat.albedo.rgb;\n  var rough=max(0.075,mat.albedo.w);\n  var emission=mat.params.y;\n  let metal=mat.params.x;\n  if (tile>=128u) {\n    let i=tile-128u;\n    let scale=vec2f(58./2048.,58./3072.);\n    let coord=(vec2f(f32(i%32u),f32(i/32u))*64.+3.)/vec2f(2048,3072)+uv*scale;\n    base*=textureSampleGrad(stock,paper,coord,dx*scale,dy*scale).rgb;\n  } else if (tile>0u) {\n    let j=tile-1u;\n    var offset=vec2f(f32(j%8u)*512.,f32(j/8u)*128.);\n    var size=vec2f(512,128);\n    if (tile>=65u) { offset=vec2f(f32(tile-65u)*256.,1024.); size=vec2f(256,512); }\n    let scale=(size-4.)/vec2f(4096,2048);\n    let coord=(offset+2.)/vec2f(4096,2048)+uv*scale;\n    let ink=textureSampleGrad(signs,paper,coord,dx*scale,dy*scale);\n    if (ALPHA_TEST && ((kind==11u && ink.a<0.44) || (kind==14u && ink.a<0.4))) { discard; }\n    base*=ink.rgb;\n  }\n  if (kind==1u || kind==3u) {\n    let marble=grain(mapped*0.91)+0.43*grain(mapped*5.);\n    let vein=smoothstep(0.73,1.,cos(6.1*marble+mapped.x*2.5+mapped.y*1.7));\n    base*=0.89+0.13*marble-0.11*vein;\n    if (kind==3u) {\n      let st=mapped/1.6;\n      let edge=(0.5-abs(fract(st)-0.5))*1.6;\n      let joint=smoothstep(vec2f(0.),footprint+0.003,vec2f(0.009)+footprint*0.34-edge);\n      let fade=saturate(1.-max(footprint.x,footprint.y)*3.);\n      base*=1.-0.61*max(joint.x,joint.y)*fade-0.038*noise(floor(st));\n      rough+=0.055*vein;\n    }\n  }\n  if (kind==2u) {\n    let band=grain(vec2f(mapped.x*2.8,mapped.y*57.+2.7*sin(mapped.x*2.8)));\n    base*=0.71+0.44*band;\n  }\n  if (kind==6u || kind==4u || kind==5u) {\n    base*=0.84+0.12*grain(mapped*18.)+0.15*grain(mapped*75.);\n    if (kind==5u) { base*=0.87+0.13*abs(sin(mapped.x*77.)*cos(mapped.y*58.)); }\n  }\n  if (kind==10u) {\n    emission*=0.84+0.16*sin(view.eyeTime.w*4.+p.x*0.5)+0.38*smoothstep(0.91,1.,fract(uv.y+view.eyeTime.w*0.18));\n    base*=0.86+0.14*sin(uv.y*420.);\n  }\n  let diffuse=base*(1.-metal);\n  let f0=mix(vec3f(0.041),base,metal);\n  var ao=in.paint.z;\n  let floorBand=(p.y-view.gridOrigin.y+0.075)/view.gridCell.y;\n  let localY=fract(floorBand)*view.gridCell.y-0.075;\n  if (localY<0.9) {\n    let groundUV=(p.xz-view.gridOrigin.xz)/(view.gridCell.xz*view.gridExtent.xz);\n    let baked=textureSampleLevel(grounding,probeFilter,groundUV,i32(floor(floorBand)),0.).r;\n    ao*=mix(baked,1.,smoothstep(0.,0.9,localY));\n  }\n  let refl=reflect(-v,n);\n  var color=diffuse*indirect(p,n)*ao;\n  let spec=fresnel(f0,max(0.,dot(n,v)));\n  color+=environment(p,refl,rough)*spec*(1.-0.68*rough)*ao;\n  let cell=vec3u(clamp(floor((p+n*0.1-view.gridOrigin.xyz)/view.gridCell.xyz),vec3f(0.),view.gridExtent.xyz-1.));\n  let offset=((cell.z*u32(view.gridExtent.y)+cell.y)*u32(view.gridExtent.x)+cell.x)*2u;\n  let start=clusters[offset];\n  let end=start+clusters[offset+1u];\n  for (var i=start;i<end;i++) {\n    let id=clusters[i];\n    let lamp=lamps[id];\n    let toLight=lamp.position.xyz-p;\n    let d2=dot(toLight,toLight);\n    let atten=1.-d2/(lamp.position.w*lamp.position.w);\n    if (atten<=0. || dot(toLight,n)<=0.) {continue;}\n    let l=toLight*inverseSqrt(max(0.00001,d2));\n    var intensity=lamp.color.w*atten*atten/(1.+d2);\n    if (lamp.circuit.x>0.) {\n      intensity*=smoothstep(lamp.circuit.x-0.26,lamp.circuit.x+0.1,l.y);\n    }\n    if (id==u32(view.localLamp.w)) { intensity*=sampleShadow(p,n,false); }\n    var light=lamp.color.rgb*view.power.y;\n    if (lamp.circuit.y==1.) { light*=0.45+0.55*sin(view.eyeTime.w*3.+lamp.position.z)*sin(view.eyeTime.w*3.+lamp.position.z); }\n    if (lamp.circuit.y==2.) { light=lamp.color.rgb; }\n    if ((id%3u)==0u) {\n      light+=vec3f(2.5,0.09,0.03)*view.power.z*(0.72+0.28*sin(view.eyeTime.w*4.5+f32(id%7u)));\n    }\n    color+=brdf(n,v,l,rough,f0,diffuse)*light*intensity;\n  }\n  if (view.power.w>0.) {\n    let radius=distance(view.eyeTime.xyz,p);\n    let alignment=dot(-v,view.forwardNear.xyz);\n    let cone=smoothstep(0.842,0.976,alignment)*(0.73+0.27*smoothstep(0.973,0.998,alignment));\n    let intensity=130.*cone/(1.+radius*radius)*sampleShadow(p,n,true);\n    color+=brdf(n,v,v,rough,f0,diffuse)*vec3f(0.94,0.98,1.)*intensity*view.power.w;\n  }\n  color*=0.43+0.57*ao;\n  var emitPower=select(view.power.y,1.,kind==15u);\n  if (kind==8u || kind==10u) {\n    let retained=smoothstep(0.005,0.064,view.power.y);\n    emitPower+=max(0.,0.32-view.power.y)*retained*step(0.43,fract(f32(tile)*0.618));\n  }\n  color+=base*emission*emitPower;\n  let strength=select(0.,clamp((1.-rough)*0.39+metal*0.24,0.,0.85),kind==3u || kind==12u || kind==13u || metal>0.58);\n  return vec4f(max(color,vec3f(0.)),strength);\n}\n\n// Accumulate radiance and optical depth. Order-independent transmission retains overlapping glass layers.\n@fragment fn glass(in: Raster) -> @location(0) vec4f {\n  let mat=materials[u32(in.paint.x)];\n  let v=normalize(view.eyeTime.xyz-in.world);\n  let n=normalize(in.normal);\n  let edge=pow(1.-abs(dot(n,v)),4.);\n  let env=environment(in.world,reflect(-v,n),0.08);\n  let opacity=min(0.82,mat.params.w+0.54*edge);\n  let optical=-log(1.-opacity);\n  let tint=mat.albedo.rgb*(0.34*view.power.x+0.06)+env*(0.45+edge);\n  return vec4f(tint*optical,optical);\n}\n";
 
 // src/runtime/shaders/pyramid.wgsl
 var pyramid_default = "@group(0) @binding(0) var inputDepth: texture_depth_2d;\n@group(0) @binding(1) var previous: texture_2d<f32>;\n@vertex fn fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n  return vec4f(f32((i<<1u) & 2u)*2.-1.,1.-f32(i & 2u)*2.,0.,1.);\n}\n@fragment fn initial(@builtin(position) pixel: vec4f) -> @location(0) f32 {\n  let p=vec2i(pixel.xy)*2;\n  return max(max(textureLoad(inputDepth,p,0),textureLoad(inputDepth,p+vec2i(1,0),0)),\n    max(textureLoad(inputDepth,p+vec2i(0,1),0),textureLoad(inputDepth,p+vec2i(1,1),0)));\n}\n@fragment fn reduce(@builtin(position) pixel: vec4f) -> @location(0) f32 {\n  let p=vec2i(pixel.xy)*2;\n  return max(max(textureLoad(previous,p,0).r,textureLoad(previous,p+vec2i(1,0),0).r),\n    max(textureLoad(previous,p+vec2i(0,1),0).r,textureLoad(previous,p+vec2i(1,1),0).r));\n}\n";
@@ -744,6 +744,41 @@ var COUNTERS = DRAW_SLOTS * 5;
 var TIME_OFFSET = 512;
 var QUERY_CAPACITY = 40;
 var SIZE = TIME_OFFSET + QUERY_CAPACITY * 8;
+function solidDepthMask(scene) {
+  let opaque = (1 << 6 /* Count */) - 1 & ~(1 << 1 /* Glass */) & ~(1 << 4 /* Card */);
+  for (let i = 0; i < scene.count * STRIDE; i += STRIDE) {
+    const surface = scene.materials[scene.data[i + 12]].surface;
+    if (surface !== 11 /* Leaf */ && surface !== 14 /* Mark */) continue;
+    const shape = scene.bank.meshes[scene.data[i + 7]].shape;
+    opaque &= ~(1 << shape);
+    if (shape === 2 /* Profile */) opaque &= ~(1 << 5 /* Low */);
+  }
+  return opaque;
+}
+function drawTotals(counts, depthMask, directTriangles, directDraws) {
+  let visible = 0, triangles = directTriangles, nonEmptyDraws = directDraws, lod = 0, earlyDepthTriangles = 0, shadowTriangles = 0;
+  for (let i = 0; i < DRAW_SLOTS; i++) {
+    const n = counts[5 * i + 1], tris = counts[5 * i] * n / 3;
+    if (i < 6 /* Count */) {
+      visible += n;
+      if (depthMask & 1 << i) {
+        earlyDepthTriangles += tris;
+        if (n) nonEmptyDraws++;
+      }
+    } else shadowTriangles += tris;
+    if (i === 5 /* Low */) lod = n;
+    triangles += tris;
+    if (n) nonEmptyDraws++;
+  }
+  return {
+    visible,
+    triangles: triangles + earlyDepthTriangles,
+    earlyDepthTriangles,
+    shadowTriangles,
+    nonEmptyDraws,
+    lod
+  };
+}
 var Counters = class {
   constructor(resources, timestamps) {
     this.resources = resources;
@@ -771,7 +806,7 @@ var Counters = class {
     if (index * 2 >= QUERY_CAPACITY) throw new RangeError("GPU pass capacity exceeded");
     return { querySet: this.queries, beginningOfPassWriteIndex: index * 2, endOfPassWriteIndex: index * 2 + 1 };
   }
-  submit(encoder, indirect, directTriangles, directDraws) {
+  submit(encoder, indirect, directTriangles, directDraws, depthMask) {
     const target = this.pool.pop();
     if (!target) throw new Error("Too many frames in flight. Await an earlier submission before rendering again.");
     const labels = this.labels;
@@ -784,15 +819,7 @@ var Counters = class {
     return target.mapAsync(GPUMapMode.READ).then(() => {
       const result = target.getMappedRange();
       const counts = new Uint32Array(result, 0, COUNTERS);
-      let visible = 0, triangles = directTriangles, nonEmptyDraws = directDraws, lod = 0, shadowTriangles = 0;
-      for (let i = 0; i < DRAW_SLOTS; i++) {
-        const n = counts[5 * i + 1], tris = counts[5 * i] * n / 3;
-        if (i < 6 /* Count */) visible += n;
-        else shadowTriangles += tris;
-        if (i === 5 /* Low */) lod = n;
-        triangles += tris;
-        if (n) nonEmptyDraws++;
-      }
+      const submissions = drawTotals(counts, depthMask, directTriangles, directDraws);
       let gpuMs = null;
       let passes = null;
       if (this.queries) {
@@ -808,7 +835,7 @@ var Counters = class {
           passes = null;
         }
       }
-      return { gpuMs, passes, visible, triangles, shadowTriangles, nonEmptyDraws, lod };
+      return { gpuMs, passes, ...submissions };
     }).finally(() => {
       target.unmap();
       this.pool.push(target);
@@ -851,6 +878,7 @@ var SceneRenderer = class _SceneRenderer {
     const r = this.resources = new Resources(device);
     this.grid = new LightGrid(scene.lights, grid2.min, grid2.max, grid2.step, options.lightsPerCluster);
     this.residency = new Residency(scene, options.pageLimit);
+    this.depthMask = solidDepthMask(scene);
     if (this.residency.capacity > 16777216) throw new RangeError("Resident instance IDs require 24 bits");
     const roof = scene.skylight;
     if (roof) this.uniform.set([...roof.center, roof.floor, ...roof.halfSize, ...roof.spacing, ...roof.slope], 48);
@@ -898,7 +926,10 @@ var SceneRenderer = class _SceneRenderer {
   hierarchy;
   pyramidPasses = [];
   occlusion;
+  depthMask;
+  earlyDepth;
   color;
+  masked;
   transparency;
   cast;
   extract;
@@ -1044,16 +1075,33 @@ var SceneRenderer = class _SceneRenderer {
       binding(selection),
       this.hierarchy
     ]);
-    this.color = pass(
+    this.earlyDepth = pass(
       {
-        label: "Clustered PBR",
+        label: "Opaque depth",
+        vertex: { module: geo, entryPoint: "surface" },
+        depthStencil: { ...baseDepth, depthBias: 2 },
+        primitive: { cullMode: "back" }
+      },
+      bindings,
+      [0, 1, 2, 3, 4]
+    );
+    const surface = (mask) => pass(
+      {
+        label: mask ? "Masked PBR" : "Opaque PBR",
         vertex: { module: geo, entryPoint: "surface" },
         depthStencil: baseDepth,
         primitive: { cullMode: "back" },
-        fragment: { module: geo, entryPoint: "shade", targets: [{ format: hdrFormat }] }
+        fragment: {
+          module: geo,
+          entryPoint: "shade",
+          constants: { ALPHA_TEST: Number(mask) },
+          targets: [{ format: hdrFormat }]
+        }
       },
       bindings
     );
+    this.color = surface(false);
+    this.masked = surface(true);
     this.transparency = pass(
       {
         label: "Glass",
@@ -1206,8 +1254,16 @@ var SceneRenderer = class _SceneRenderer {
     };
     const list = (p, base, glass2 = false) => {
       p.setIndexBuffer(this.indices, "uint16");
+      let current = this.color;
       for (let i = 0; i < 6 /* Count */; i++) {
         if (i === 1 /* Glass */ !== glass2 || base > 0 && i === 4 /* Card */) continue;
+        if (base === 0 && !glass2) {
+          const material = this.depthMask & 1 << i ? this.color : this.masked;
+          if (material !== current) {
+            set(p, material);
+            current = material;
+          }
+        }
         p.drawIndexedIndirect(this.indirect, (base + i) * 20);
         draws++;
       }
@@ -1241,7 +1297,22 @@ var SceneRenderer = class _SceneRenderer {
       }
       shadow.end();
     }
-    const main = begin("opaque", this.color, [clear(this.opaque, [0.08, 0.1, 0.12, 0])], clearZ(this.depth));
+    if (this.depthMask) {
+      const depth = begin("earlyDepth", this.earlyDepth, [], clearZ(this.depth));
+      depth.setIndexBuffer(this.indices, "uint16");
+      for (let i = 0; i < 6 /* Count */; i++) {
+        if (!(this.depthMask & 1 << i)) continue;
+        depth.drawIndexedIndirect(this.indirect, i * 20);
+        draws++;
+      }
+      depth.end();
+    }
+    const main = begin(
+      "opaque",
+      this.color,
+      [clear(this.opaque, [0.08, 0.1, 0.12, 0])],
+      this.depthMask ? { view: this.depth, depthLoadOp: "load", depthStoreOp: "store" } : clearZ(this.depth)
+    );
     list(main, 0);
     main.end();
     const glass = begin("glass", this.transparency, [clear(this.optical)], { view: this.depth, depthReadOnly: true });
@@ -1258,7 +1329,7 @@ var SceneRenderer = class _SceneRenderer {
       triangles += n * 2;
     }
     grade.end();
-    const ready = counts.submit(encoder, this.indirect, triangles, direct);
+    const ready = counts.submit(encoder, this.indirect, triangles, direct, this.depthMask);
     return { ready, draws, switches, passes, computePasses: 1, prepMs: performance.now() - start, stream };
   }
   dispose() {
@@ -1285,6 +1356,7 @@ var columns = [
   "visible",
   "culled",
   "triangles",
+  "earlyDepthTriangles",
   "shadowTriangles",
   "lod",
   "activeBodies",
@@ -1362,6 +1434,7 @@ var FrameTrace = class {
       visible: gpu.visible,
       culled: s.candidates - gpu.visible,
       triangles: gpu.triangles,
+      earlyDepthTriangles: gpu.earlyDepthTriangles,
       shadowTriangles: gpu.shadowTriangles,
       lod: gpu.lod,
       pending: s.pending,

@@ -120,6 +120,9 @@ test('Integrity checks preserve valid performance misses and flag broken samples
     unavailable: { physicalGpuBytes: 'not exposed', gpu: 'timestamp queries unavailable' },
   }
   assert.deepEqual(checkCapture(scene, r), [])
+  r.phases.B01.metrics.earlyDepthTriangles = { mean: 130, max: 140 }
+  assert.ok(checkCapture(scene, r).includes('B01 depth accounting'))
+  delete r.phases.B01.metrics.earlyDepthTriangles
   assert.equal(rows(r).length, 9)
   r.phases.B04.metrics.visible.mean = 120
   r.phases.B07.metrics.activeBodies.max = 9

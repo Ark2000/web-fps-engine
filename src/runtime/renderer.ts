@@ -5,7 +5,7 @@ import visibility from './shaders/visibility.wgsl'
 import post from './shaders/post.wgsl'
 import hud from './shaders/hud.wgsl'
 import { clear, clearZ, mipShader, moduleFor, Resources } from './device'
-import { Counters, COUNTERS, type GpuSample } from './counters'
+import { Counters, COUNTERS, solidDepthMask, type GpuSample } from './counters'
 import { Shape, topologies } from './geometry'
 import { LightGrid } from './lighting'
 import { bakeGrounding } from './occlusion'
@@ -100,7 +100,10 @@ export class SceneRenderer {
   private readonly hierarchy: GPUTextureView
   private pyramidPasses: Pass[] = []
   private occlusion!: Pass
+  private readonly depthMask: number
+  private earlyDepth!: Pass
   private color!: Pass
+  private masked!: Pass
   private transparency!: Pass
   private cast!: Pass
   private extract!: Pass
@@ -120,6 +123,7 @@ export class SceneRenderer {
     const r = (this.resources = new Resources(device))
     this.grid = new LightGrid(scene.lights, grid.min, grid.max, grid.step, options.lightsPerCluster)
     this.residency = new Residency(scene, options.pageLimit)
+    this.depthMask = solidDepthMask(scene)
     if (this.residency.capacity > 0x1000000) throw new RangeError('Resident instance IDs require 24 bits')
     const roof = scene.skylight
     if (roof) this.uniform.set([...roof.center, roof.floor, ...roof.halfSize, ...roof.spacing, ...roof.slope], 48)
@@ -294,16 +298,36 @@ export class SceneRenderer {
       binding(selection),
       this.hierarchy,
     ])
-    this.color = pass(
+    // A small positive bias leaves the final strict less-than test in charge of coplanar ties.
+    // The same vertex program performs every LOD blend in both passes.
+    this.earlyDepth = pass(
       {
-        label: 'Clustered PBR',
+        label: 'Opaque depth',
         vertex: { module: geo, entryPoint: 'surface' },
-        depthStencil: baseDepth,
+        depthStencil: { ...baseDepth, depthBias: 2 },
         primitive: { cullMode: 'back' },
-        fragment: { module: geo, entryPoint: 'shade', targets: [{ format: hdrFormat }] },
       },
       bindings,
+      [0, 1, 2, 3, 4],
     )
+    const surface = (mask: boolean) =>
+      pass(
+        {
+          label: mask ? 'Masked PBR' : 'Opaque PBR',
+          vertex: { module: geo, entryPoint: 'surface' },
+          depthStencil: baseDepth,
+          primitive: { cullMode: 'back' },
+          fragment: {
+            module: geo,
+            entryPoint: 'shade',
+            constants: { ALPHA_TEST: Number(mask) },
+            targets: [{ format: hdrFormat }],
+          },
+        },
+        bindings,
+      )
+    this.color = surface(false)
+    this.masked = surface(true)
     this.transparency = pass(
       {
         label: 'Glass',
@@ -475,8 +499,16 @@ export class SceneRenderer {
     }
     const list = (p: GPURenderPassEncoder, base: number, glass = false) => {
       p.setIndexBuffer(this.indices, 'uint16')
+      let current = this.color
       for (let i = 0; i < Shape.Count; i++) {
         if ((i === Shape.Glass) !== glass || (base > 0 && i === Shape.Card)) continue
+        if (base === 0 && !glass) {
+          const material = this.depthMask & (1 << i) ? this.color : this.masked
+          if (material !== current) {
+            set(p, material)
+            current = material
+          }
+        }
         p.drawIndexedIndirect(this.indirect, (base + i) * 20)
         draws++
       }
@@ -510,7 +542,22 @@ export class SceneRenderer {
       }
       shadow.end()
     }
-    const main = begin('opaque', this.color, [clear(this.opaque, [0.08, 0.1, 0.12, 0])], clearZ(this.depth))
+    if (this.depthMask) {
+      const depth = begin('earlyDepth', this.earlyDepth, [], clearZ(this.depth))
+      depth.setIndexBuffer(this.indices, 'uint16')
+      for (let i = 0; i < Shape.Count; i++) {
+        if (!(this.depthMask & (1 << i))) continue
+        depth.drawIndexedIndirect(this.indirect, i * 20)
+        draws++
+      }
+      depth.end()
+    }
+    const main = begin(
+      'opaque',
+      this.color,
+      [clear(this.opaque, [0.08, 0.1, 0.12, 0])],
+      this.depthMask ? { view: this.depth, depthLoadOp: 'load', depthStoreOp: 'store' } : clearZ(this.depth),
+    )
     list(main, 0)
     main.end()
     const glass = begin('glass', this.transparency, [clear(this.optical)], { view: this.depth, depthReadOnly: true })
@@ -527,7 +574,7 @@ export class SceneRenderer {
       triangles += n * 2
     }
     grade.end()
-    const ready = counts.submit(encoder, this.indirect, triangles, direct)
+    const ready = counts.submit(encoder, this.indirect, triangles, direct, this.depthMask)
     return { ready, draws, switches, passes, computePasses: 1, prepMs: performance.now() - start, stream }
   }
 

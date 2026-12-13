@@ -42,6 +42,7 @@ function summarize(rows) {
     candidates: metric('candidates'),
     visible: metric('visible'),
     triangles: metric('triangles'),
+    earlyDepthTriangles: metric('earlyDepthTriangles'),
     draws: metric('draws'),
     peakBodies: Math.max(...rows.map((r) => r.metrics.activeBodies.max)),
     missed: Math.max(...rows.map((r) => r.metrics.missingInstances.max)),
