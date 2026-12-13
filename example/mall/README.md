@@ -70,9 +70,9 @@ Source triangles sum full-detail geometry across placed instances. Two packed te
 ```sh
 npm run mall -- bench --profile nativeReference --repeat 3 --expect-gpu nvidia
 npm run mall -- bench --profile nativeExtreme --repeat 3 --expect-gpu nvidia
-npm run mall -- bench --profile webHigh --repeat 3 --expect-gpu nvidia
+node example/mall/isolated-web.mjs --profile webHigh --expect-gpu nvidia --out example/mall/out/reports
 npm run mall -- bench --profile nativeStandard --repeat 3
-npm run mall -- bench --profile webCompatible --repeat 3
+node example/mall/isolated-web.mjs --profile webCompatible --out example/mall/out/reports
 npm run mall -- report
 ```
 
@@ -112,10 +112,40 @@ Average FPS is completed frames divided by elapsed time. Percentiles use nearest
 ### Sustained and quality checks
 
 - `bench --profile nativeStandard --thermal` or `bench --profile webCompatible --thermal` runs for 1,200 continuous seconds. The clock wraps every 160 seconds. Minute windows and completed traversals are reported independently. Live RSS and heap changes use the end of lap two and the last complete lap, with a 5% target. Collector behavior can affect both. Temperature requires separate device telemetry.
+- `node --expose-gc example/mall/retention.mjs --profile nativeStandard` runs a separate, unscored native diagnostic. Two synchronous collections at each lap end separate live JS allocations from reclaimable objects. The JSON records each pre- and post-collection reading, including heap, process RSS, external and ArrayBuffer bytes. Compare corresponding lap ends and retain the regular sustained report for performance data.
 - On a mobile WebGPU device, load the single file from a secure origin with `?profile=mobile&thermal=1`. Keep the page visible for 20 minutes and tap **Save JSON**. This uses the presented mobile path, requests a wake lock where available and aborts on backgrounding. Desktop mobile emulation is diagnostic.
 - `qa` runs Chromium offline, exercises movement, relay activation, pause, benchmark abort and touch input. A loopback-only throttled download checks the gzipped response at 100 Mbps, zero added latency, from navigation to a rendered, interactive game frame. Browser startup is excluded.
 - `parity --profile nativeStandard` or `parity --profile nativeReference` captures eleven fixed views on both hosts, plus the native path with the depth hierarchy disabled. It writes PNGs and per-pixel comparisons. The guard reports a mean RGB difference of one code level or more, or at least 1% of pixels with any channel differing by over eight levels. It does not run inside measured samples.
 - `shot --profile nativeReference --at 0,42,68,93,111,123,150` saves clean native captures. Use `--light business|closing|emergency|blackout|malfunction` for inspection and `--view=x,y,z,lookX,lookY,lookZ` for a custom camera.
+
+## Reproduction on hybrid GPU systems
+
+For desktop Web throughput, the [isolated launcher](isolated-web.mjs) requests the high-performance GPU in the browser process and serves the exact built HTML bytes from memory at a loopback origin. COOP and COEP enable finer browser clocks. On fast GPUs the default file URL clock can round adjacent frame starts to the same time and raise `Invalid measured frame interval`. This launcher leaves the timing, camera, benchmark and scoring code in the HTML unchanged. The regular offline file still runs the game.
+
+```sh
+npm run mall -- build
+node example/mall/isolated-web.mjs --profile webHigh --expect-gpu nvidia --out captures
+node example/mall/isolated-web.mjs --profile webCompatible --expect-gpu nvidia --out captures
+```
+
+Set `--expect-gpu` to the intended WebGPU vendor string. The launcher checks the chosen WebGPU adapter, rejects a fallback and records the browser's renderer, timer resolution, launch flags, isolation status and SHA-256 of the input HTML in a sidecar file. Use `--file path --sha256 digest` to pin an archived HTML build and `--smoke 8` for a quick unscored preflight. Each pair uses a fresh browser session. Run only one benchmark at a time. Keep the launch method constant across a comparison.
+
+In the portable release, run `Benchmark Web 720p.cmd` or `Benchmark Web 1080p.cmd`. Run `Report.cmd` after collecting the desired profiles. Both native and Web launchers write to `out/reports`. Copy the directory before repeating a profile.
+
+## Capture validation and regression testing
+
+Generate a manifest with the build used for measurement. To review archived data, keep that manifest with the raw JSON. The validation and regression tools use only the Node standard library.
+
+```sh
+node example/mall/run.mjs inspect --out scene.json
+node example/mall/verify.mjs scene.json captures --profiles nativeReference,webHigh --out analysis
+node example/mall/run.mjs report captures --out analysis
+node example/mall/regression.mjs baseline/Mall-Report.json analysis/Mall-Report.json --max-fps-drop 5 --max-p99-rise 10 --max-warm-hitches 0
+```
+
+The verification step checks the locked scene, engine, build consistency, settings, sample counts, phase totals, draw and visibility relationships, streaming, physics, audio and scoring. Each machine and profile needs at least three complete cold/warm pairs with contiguous iteration numbers. `--profiles` requires each named profile on each input machine. The audit includes file digests and emits `captures.csv` for a valid series. Every run contributes an overall row and eight phase rows. GPU pass means use the samples in which each pass ran. Missing values are blank. A complete capture may miss its performance goal and still pass validation.
+
+The regression command accepts report JSON or directories containing `Mall-Report.json`. It compares two engine builds on the same workload, settings, adapter, machine and cache state, with phase-level deltas. Both sides must have the same groups after optional `--profile`, `--machine` and `--cache` filters. It rejects partial or ambiguous runs. Limits are optional. FPS and P99 limits specify relative changes in percent. The hitch limit is an absolute count per warm run. Use `--out file.json` to retain the diff. Exit codes are 0 for success, 1 for failed checks or limits, and 2 for invalid inputs.
 
 ## Agent interface
 

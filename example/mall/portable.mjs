@@ -59,6 +59,10 @@ export async function portable(data, values) {
     'reference.lock.json',
     'report.mjs',
     'report.html',
+    'isolated-web.mjs',
+    'retention.mjs',
+    'verify.mjs',
+    'regression.mjs',
   ]) {
     copy(path.join(base, name), name)
   }
@@ -78,13 +82,23 @@ export async function portable(data, values) {
     ['node_modules/fflate/LICENSE', 'fflate'],
   ])
     copy(path.join(root, src), 'licenses/LICENSE.' + dest)
-  const launcher = (cmd) =>
-    '@echo off\r\ncd /d "%~dp0"\r\n"node.exe" "run.mjs" ' + cmd + ' %*\r\nif errorlevel 1 pause\r\n'
+  const launcher = (cmd, script = 'run.mjs') =>
+    '@echo off\r\ncd /d "%~dp0"\r\n"node.exe" "' +
+    script +
+    '" ' +
+    cmd +
+    ' %*\r\nif errorlevel 1 (pause & exit /b 1)\r\n'
   put('Play.cmd', launcher('play --profile nativeStandard'))
   put('Play High.cmd', launcher('play --profile nativeReference'))
   put('Benchmark 720p.cmd', launcher('bench --profile nativeStandard'))
   put('Benchmark 1080p.cmd', launcher('bench --profile nativeReference'))
   put('Benchmark 1440p.cmd', launcher('bench --profile nativeExtreme'))
+  for (const [size, profile] of [
+    ['720p', 'webCompatible'],
+    ['1080p', 'webHigh'],
+  ])
+    put('Benchmark Web ' + size + '.cmd', launcher('--profile ' + profile + ' --out out/reports', 'isolated-web.mjs'))
+  put('Report.cmd', launcher('report') + 'start "" "out\\reports\\Mall-Report.html"\r\n')
   put(
     'Read me.txt',
     [
@@ -94,11 +108,35 @@ export async function portable(data, values) {
       'Enter to start. WASD to move, drag or arrows to look, Shift to run, E to use, F torch, P metrics, Esc pause.',
       'On the lift use arrows then E. Enter the four digits at the staff exit. M toggles sound.',
       'Each Benchmark launcher runs three uncapped cold + warm traversals. Allow 16 minutes per profile.',
+      'Run launchers one at a time. Report.cmd summarizes completed runs and opens the local report.',
+      'Repeating a profile in out/reports replaces its previous captures. Archive results before retesting.',
+      'The Web launchers request the high-performance GPU and use isolated in-memory HTML for high-precision timers.',
+      'Use .\\node.exe isolated-web.mjs --profile webHigh --expect-gpu nvidia --out out/reports to require NVIDIA.',
+      'Run .\\node.exe run.mjs agent tests/escape.jsonl to inspect the automated puzzle walkthrough.',
       'Reports are saved in out/reports. Open a terminal here and run .\\node.exe run.mjs help for more commands.',
       'Diagnostic example: .\\node.exe run.mjs bench --profile nativeStandard --smoke 16',
       'The Web benchmark needs Chrome or Edge. The native game and benchmarks use Direct3D 12 by default.',
       'For Vulkan add --backend vulkan. Open-source notices are included under licenses/ and node_modules/.',
     ].join('\r\n'),
+  )
+  put(
+    '快速开始.txt',
+    '\uFEFF' +
+      [
+        'AFTER CLOSING    /    金海广场    /    Mall Benchmark v1.0',
+        '',
+        '完整解压后，双击 Play.cmd 开始游戏。RTX 5060 可选 Play High.cmd。',
+        '网页版用 Chrome 或 Edge 打开 After Closing.html，需启用 WebGPU 和硬件加速。',
+        '按 Enter 进入商场。WASD 移动，拖动鼠标或用方向键转向，Shift 奔跑，E 互动。',
+        '在电梯里按上下方向键选层，再按 E 确认。F 手电，L 切换照明，M 静音，P 性能面板，Esc 暂停。',
+        '先修复中庭配电箱，再前往地下超市找员工卡。留意小票上的时间。',
+        '',
+        '标题页按 B 可观看 160 秒的演示。结束后按 J 保存当前窗口的采样结果。',
+        '正式测试请双击 Benchmark 开头的脚本，一次运行一个。每档三轮冷、热缓存配对约需 16 分钟。',
+        '原生默认使用 D3D12。Web 脚本会请求高性能显卡，并在隔离页面中运行同一份离线游戏。',
+        '双击 Report.cmd 打开汇总报告。建议先检查报告中的 GPU、分辨率和档位。',
+        '原始数据在 out\\reports。同档复测会覆盖旧文件，请提前保留需要对比的结果。',
+      ].join('\r\n'),
   )
   const hashes = Object.fromEntries([...files].map(([name, bytes]) => [name, sha256(bytes)]))
   put(
