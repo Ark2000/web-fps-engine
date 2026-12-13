@@ -1,0 +1,61 @@
+import * as THREE from 'three';
+import { type Caps } from './Caps';
+import { type QualityTier } from './Quality';
+import { Stats } from './Stats';
+import { ContextGuard, type ContextHandlers } from './ContextGuard';
+export interface System {
+    update?(dt: number, elapsed: number): void;
+    late?(dt: number, elapsed: number): void;
+    render?(dt: number, elapsed: number): void;
+    resize?(width: number, height: number): void;
+    onTier?(tier: QualityTier): void;
+    restore?(): Promise<void> | void;
+    dispose?(): void;
+}
+export interface EngineOptions {
+    canvas: HTMLCanvasElement;
+    tiers?: Record<string, QualityTier>;
+    pickTier?: (caps: Caps) => string;
+    tier?: string;
+    maxDt?: number;
+    fixedStep?: number;
+    pauseOnHidden?: boolean;
+    powerPreference?: WebGLPowerPreference;
+    antialias?: boolean;
+}
+export declare class Engine {
+    readonly canvas: HTMLCanvasElement;
+    readonly renderer: THREE.WebGLRenderer;
+    readonly caps: Caps;
+    readonly tiers: Record<string, QualityTier>;
+    readonly stats: Stats;
+    readonly marks: Map<string, number>;
+    readonly contextGuard: ContextGuard;
+    private _tier;
+    private readonly systems;
+    private readonly tierListeners;
+    private readonly loop;
+    private readonly pauseReasons;
+    private readonly pauseOnHidden;
+    private disposed;
+    private constructor();
+    static create(opts: EngineOptions): Promise<Engine>;
+    get tier(): QualityTier;
+    get isPaused(): boolean;
+    add(sys: System): this;
+    remove(sys: System): void;
+    start(): void;
+    stop(): void;
+    pause(reason?: string): void;
+    resume(reason?: string): void;
+    step(dt: number): void;
+    setTier(name: string): void;
+    onTierChange(cb: (tier: QualityTier) => void): () => void;
+    onContext(h: ContextHandlers): () => void;
+    compile(scene: THREE.Scene, camera: THREE.Camera): Promise<void>;
+    mark(name: string): void;
+    private readonly onFrame;
+    private readonly handleResize;
+    private readonly handleVisibility;
+    dispose(): void;
+}
