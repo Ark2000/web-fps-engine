@@ -40,6 +40,8 @@ export class RenderPipeline implements System {
   readonly dynRes: DynamicResolution | null
   readonly gradeUniforms: Record<string, THREE.IUniform>
 
+  alphaPrepassEnabled = true
+  private readonly bloomStart: number
   private sceneTarget: THREE.WebGLRenderTarget
   private gradePass: FullscreenPass
   private readonly customPasses: CustomPass[] = []
@@ -63,6 +65,7 @@ export class RenderPipeline implements System {
       format: this.hdrFormat,
     })
 
+    this.bloomStart = opts.bloom && typeof opts.bloom === 'object' ? (opts.bloom.start ?? 1) : 1
     this.bloom =
       opts.bloom === false
         ? null
@@ -149,7 +152,7 @@ export class RenderPipeline implements System {
     }
     this.gradeUniforms.uFxaa.value = tier.aa === 'fxaa' ? 1 : 0
     this.gradeUniforms.uAOStrength.value = tier.ao === 'off' ? 0 : 1
-    this.bloom?.configure(tier.bloomLevels, 1, this.width, this.height, this.hdrFormat)
+    this.bloom?.configure(tier.bloomLevels, this.bloomStart, this.width, this.height, this.hdrFormat)
     if (this.bloom) {
       this.gradeUniforms.tBloom.value = this.bloom.texture
       this.gradeUniforms.uBloomStrength.value = this.bloom.strength
@@ -203,12 +206,17 @@ export class RenderPipeline implements System {
     // Main scene pass
     renderer.setRenderTarget(this.sceneTarget)
     renderer.clear()
-    if (this.alphaPrepass) {
+    if (this.alphaPrepass && this.alphaPrepassEnabled) {
       const prevMask = this.camera.layers.mask
       this.camera.layers.disable(this.alphaPrepass.layer)
       renderer.render(this.scene, this.camera)
       this.camera.layers.mask = prevMask
       this.alphaPrepass.render(renderer, this.scene, this.camera)
+    } else if (this.alphaPrepass) {
+      const prevMask = this.camera.layers.mask
+      this.camera.layers.enable(this.alphaPrepass.layer)
+      renderer.render(this.scene, this.camera)
+      this.camera.layers.mask = prevMask
     } else {
       renderer.render(this.scene, this.camera)
     }

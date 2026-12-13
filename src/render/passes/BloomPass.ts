@@ -119,7 +119,11 @@ export class BloomPass {
   resize(width: number, height: number): void {
     for (let i = 0; i < this.mips.length; i++) {
       const k = 1 << (i + this.start)
-      this.mips[i].setSize(Math.max(1, Math.ceil(width / k)), Math.max(1, Math.ceil(height / k)))
+      const w = Math.max(1, Math.ceil(width / k))
+      const h = Math.max(1, Math.ceil(height / k))
+      if (this.mips[i].width !== w || this.mips[i].height !== h) {
+        this.mips[i].setSize(w, h)
+      }
     }
   }
 

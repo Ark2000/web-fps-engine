@@ -18,6 +18,7 @@ export interface LaunchOptions {
 
 const COMMON_ARGS = [
   '--autoplay-policy=no-user-gesture-required',
+  '--mute-audio',
   '--enable-precise-memory-info',
   '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding',
@@ -77,6 +78,12 @@ const NO_POINTER_LOCK_SCRIPT = `(() => {
     Element.prototype.requestPointerLock = function () {
       return Promise.reject(new DOMException('Pointer lock disabled in automated test', 'NotAllowedError'));
     };
+    Element.prototype.requestFullscreen = function () {
+      return Promise.reject(new DOMException('Fullscreen disabled in automated test', 'NotAllowedError'));
+    };
+    if ('webkitRequestFullscreen' in Element.prototype) {
+      Element.prototype.webkitRequestFullscreen = function () {};
+    }
   } catch {}
 })();`
 

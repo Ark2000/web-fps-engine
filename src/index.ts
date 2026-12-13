@@ -16,7 +16,7 @@ export { createFullscreenPass, getFullscreenGeometry, getFullscreenCamera, type 
 export { InstancePool, type InstancePoolOptions, type InstanceHandle } from './render/InstancePool'
 export { ParticlePool, type ParticlePoolOptions } from './render/Particles'
 export { BloomPass, type BloomOptions } from './render/passes/BloomPass'
-export { AOPass, type AOOptions, type AOMode } from './render/passes/AOPass'
+export { AOPass, type AOOptions, type AOMode, type AOBlur } from './render/passes/AOPass'
 export { AlphaPrepass } from './render/passes/AlphaPrepass'
 export { WFE_QUAD_VERT, WFE_COMMON_GLSL, expandWfeChunks } from './render/chunks/glsl'
 

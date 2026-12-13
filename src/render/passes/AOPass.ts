@@ -28,8 +28,8 @@ void main() {
   float a = hash(gl_FragCoord.xy) * 6.2831853;
   vec2 d = vec2(cos(a), sin(a));
   vec2 r = vec2(uPixel.x / max(1e-6, uPixel.y), 1.0) * clamp(uRadius / z, 0.002, 0.11);
-  for (int i = 0; i < 7; i++) {
-    float t = (float(i) + 0.7) * 0.142857;
+  for (int i = 0; i < 5; i++) {
+    float t = (float(i) + 0.7) * 0.2;
     vec2 offset = d * r * t * t;
     float A = z - zAt(vUv + offset);
     float B = z - zAt(vUv - offset);
@@ -39,7 +39,7 @@ void main() {
     o += min(1.0, (ao1 + ao2) * smoothstep(0.001, 0.018 * t + 0.004, A + B));
     d = mat2(-0.737, 0.676, -0.676, -0.737) * d;
   }
-  float ao = 1.0 - clamp(o * 0.118 * uStrength, 0.0, 0.55);
+  float ao = 1.0 - clamp(o * 0.165 * uStrength, 0.0, 0.55);
   gl_FragColor = vec4(ao, ao, ao, 1.0);
 }
 `
@@ -73,10 +73,46 @@ void main() {
 }
 `
 
+const BILATERAL_SINGLE_FRAG = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D uAO;
+uniform sampler2D uDepth;
+uniform vec2 uPixel;
+uniform vec2 uNearFar;
+
+float zAt(vec2 uv) {
+  float d = texture2D(uDepth, uv).r;
+  return (uNearFar.x * uNearFar.y) / max(1e-5, uNearFar.y - d * (uNearFar.y - uNearFar.x));
+}
+
+void main() {
+  float cZ = zAt(vUv);
+  float sum = texture2D(uAO, vUv).r * 0.28;
+  float wSum = 0.28;
+  vec2 o0 = vec2(uPixel.x, 0.0);
+  vec2 o1 = vec2(0.0, uPixel.y);
+  vec2 o2 = vec2(uPixel.x, uPixel.y) * 1.35;
+  vec2 o3 = vec2(uPixel.x, -uPixel.y) * 1.35;
+  float z; float w;
+  z = zAt(vUv + o0); w = exp(-abs(z - cZ) * 4.0) * 0.12; sum += texture2D(uAO, vUv + o0).r * w; wSum += w;
+  z = zAt(vUv - o0); w = exp(-abs(z - cZ) * 4.0) * 0.12; sum += texture2D(uAO, vUv - o0).r * w; wSum += w;
+  z = zAt(vUv + o1); w = exp(-abs(z - cZ) * 4.0) * 0.12; sum += texture2D(uAO, vUv + o1).r * w; wSum += w;
+  z = zAt(vUv - o1); w = exp(-abs(z - cZ) * 4.0) * 0.12; sum += texture2D(uAO, vUv - o1).r * w; wSum += w;
+  z = zAt(vUv + o2); w = exp(-abs(z - cZ) * 4.0) * 0.06; sum += texture2D(uAO, vUv + o2).r * w; wSum += w;
+  z = zAt(vUv - o2); w = exp(-abs(z - cZ) * 4.0) * 0.06; sum += texture2D(uAO, vUv - o2).r * w; wSum += w;
+  z = zAt(vUv + o3); w = exp(-abs(z - cZ) * 4.0) * 0.06; sum += texture2D(uAO, vUv + o3).r * w; wSum += w;
+  z = zAt(vUv - o3); w = exp(-abs(z - cZ) * 4.0) * 0.06; sum += texture2D(uAO, vUv - o3).r * w; wSum += w;
+  float v = sum / max(1e-4, wSum);
+  gl_FragColor = vec4(v, v, v, 1.0);
+}
+`
+
 export type AOMode = 'off' | 'half' | 'full'
+export type AOBlur = 'none' | 'single' | 'separable'
 
 export interface AOOptions {
   mode?: AOMode
+  blur?: AOBlur
   radius?: number
   strength?: number
   maxDist?: number
@@ -85,20 +121,27 @@ export interface AOOptions {
 /**
  * Paired-sample horizon-aware SSAO with depth-aware bilateral filter.
  * Runs at half resolution on medium/high tiers for ~4x lower fragment cost.
+ * Defaults to a single-pass cross+diagonal bilateral filter (2 FBO passes total).
  */
 export class AOPass {
   private mode: AOMode
+  private blur: AOBlur
   private readonly rtRaw: THREE.WebGLRenderTarget
   private readonly rtBlurA: THREE.WebGLRenderTarget
   private readonly rtBlurB: THREE.WebGLRenderTarget
   private readonly whiteTex: THREE.DataTexture
   private readonly aoPass: FullscreenPass
   private readonly blurPass: FullscreenPass
+  private readonly singleBlurPass: FullscreenPass
   private readonly aoU: Record<string, THREE.IUniform>
   private readonly blurU: Record<string, THREE.IUniform>
+  private readonly singleBlurU: Record<string, THREE.IUniform>
+  private curW = 1
+  private curH = 1
 
   constructor(opts: AOOptions = {}) {
     this.mode = opts.mode ?? 'half'
+    this.blur = opts.blur ?? 'single'
     const mk = () =>
       new THREE.WebGLRenderTarget(1, 1, {
         minFilter: THREE.LinearFilter,
@@ -127,12 +170,22 @@ export class AOPass {
       uAxis: { value: new THREE.Vector2() },
       uNearFar: { value: new THREE.Vector2(0.05, 100) },
     }
+    this.singleBlurU = {
+      uAO: { value: null },
+      uDepth: { value: null },
+      uPixel: { value: new THREE.Vector2(1, 1) },
+      uNearFar: { value: new THREE.Vector2(0.05, 100) },
+    }
     this.aoPass = createFullscreenPass(AO_FRAG, this.aoU)
     this.blurPass = createFullscreenPass(BILATERAL_FRAG, this.blurU)
+    this.singleBlurPass = createFullscreenPass(BILATERAL_SINGLE_FRAG, this.singleBlurU)
   }
 
   get texture(): THREE.Texture {
-    return this.mode === 'off' ? this.whiteTex : this.rtBlurB.texture
+    if (this.mode === 'off') return this.whiteTex
+    if (this.blur === 'none') return this.rtRaw.texture
+    if (this.blur === 'single') return this.rtBlurA.texture
+    return this.rtBlurB.texture
   }
 
   setMode(mode: AOMode, width: number, height: number): void {
@@ -140,14 +193,22 @@ export class AOPass {
     this.resize(width, height)
   }
 
+  setBlur(blur: AOBlur): void {
+    this.blur = blur
+  }
+
   resize(width: number, height: number): void {
     const scale = this.mode === 'full' ? 1 : 0.5
     const w = Math.max(1, Math.ceil(width * scale))
     const h = Math.max(1, Math.ceil(height * scale))
+    if (w === this.curW && h === this.curH) return
+    this.curW = w
+    this.curH = h
     this.rtRaw.setSize(w, h)
-    this.rtBlurA.setSize(w, h)
-    this.rtBlurB.setSize(w, h)
+    if (this.blur !== 'none') this.rtBlurA.setSize(w, h)
+    if (this.blur === 'separable') this.rtBlurB.setSize(w, h)
     this.aoU.uPixel.value.set(1 / w, 1 / h)
+    this.singleBlurU.uPixel.value.set(1 / w, 1 / h)
   }
 
   render(
@@ -161,8 +222,22 @@ export class AOPass {
     this.aoU.uNearFar.value.set(near, far)
     this.aoPass.render(renderer, this.rtRaw)
 
+    if (this.blur === 'none') return
+
     const w = this.rtRaw.width
     const h = this.rtRaw.height
+    if (this.blur === 'single') {
+      if (this.rtBlurA.width !== w || this.rtBlurA.height !== h) this.rtBlurA.setSize(w, h)
+      this.singleBlurU.uAO.value = this.rtRaw.texture
+      this.singleBlurU.uDepth.value = depthTex
+      this.singleBlurU.uNearFar.value.set(near, far)
+      this.singleBlurU.uPixel.value.set(1 / w, 1 / h)
+      this.singleBlurPass.render(renderer, this.rtBlurA)
+      return
+    }
+
+    if (this.rtBlurA.width !== w || this.rtBlurA.height !== h) this.rtBlurA.setSize(w, h)
+    if (this.rtBlurB.width !== w || this.rtBlurB.height !== h) this.rtBlurB.setSize(w, h)
     this.blurU.uDepth.value = depthTex
     this.blurU.uNearFar.value.set(near, far)
 
@@ -182,5 +257,6 @@ export class AOPass {
     this.whiteTex.dispose()
     this.aoPass.dispose()
     this.blurPass.dispose()
+    this.singleBlurPass.dispose()
   }
 }

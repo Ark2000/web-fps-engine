@@ -33,6 +33,8 @@ export declare class RenderPipeline implements System {
     readonly alphaPrepass: AlphaPrepass | null;
     readonly dynRes: DynamicResolution | null;
     readonly gradeUniforms: Record<string, THREE.IUniform>;
+    alphaPrepassEnabled: boolean;
+    private readonly bloomStart;
     private sceneTarget;
     private gradePass;
     private readonly customPasses;

@@ -1354,6 +1354,7 @@ var init_browser = __esm({
     init_instrument();
     COMMON_ARGS = [
       "--autoplay-policy=no-user-gesture-required",
+      "--mute-audio",
       "--enable-precise-memory-info",
       "--disable-background-timer-throttling",
       "--disable-renderer-backgrounding",
@@ -1369,6 +1370,12 @@ var init_browser = __esm({
     Element.prototype.requestPointerLock = function () {
       return Promise.reject(new DOMException('Pointer lock disabled in automated test', 'NotAllowedError'));
     };
+    Element.prototype.requestFullscreen = function () {
+      return Promise.reject(new DOMException('Fullscreen disabled in automated test', 'NotAllowedError'));
+    };
+    if ('webkitRequestFullscreen' in Element.prototype) {
+      Element.prototype.webkitRequestFullscreen = function () {};
+    }
   } catch {}
 })();`;
     DEFAULT_READY = "(window.__wfe && window.__wfe.ready) || (window.__wfeBench && window.__wfeBench.drawFrames > 30)";
