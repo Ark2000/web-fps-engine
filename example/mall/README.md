@@ -1,0 +1,143 @@
+# AFTER CLOSING · Mall Benchmark v1.0
+
+**Native-first performance. Cross-platform architecture. Web-compatible deployment.**
+
+The last receipt at Jinhai Plaza was printed at 22:08. Restore the atrium relay, recover the staff card in the B1 supermarket and find the staff exit. This short, original first-person puzzle and its benchmark share a single continuous building. The separate [After Closing game repository](https://github.com/Ark2000/after-closing) has its own chapter structure.
+
+## Run from a checkout
+
+Use Node 22 or newer with npm. These commands run at the repository root. On Windows PowerShell, use `npm.cmd` if script policy blocks `npm.ps1`.
+
+```sh
+npm ci
+npm run mall:install
+npm run typecheck
+npm test
+npm run mall -- inspect
+npm run mall -- play --profile nativeStandard
+npm run mall -- build
+```
+
+The native host dependencies are isolated in [native/package.json](native/package.json). The browser build and CPU tests only need the root install. The build produces `example/mall/out/After Closing.html`, a single offline document containing the program, shaders, artwork, audio synthesizers and physics WASM. Open it locally in a hardware-accelerated WebGPU browser. The QA runner looks for installed Chrome or Edge. `--browser <executable>` or `WFE_CHROME` selects a specific Chromium executable.
+
+From a Windows x64 checkout, `npm run mall -- portable` produces a zip containing the current Node executable, native modules, bundled application, Web edition, command launchers and notices. The packer fetches license text for the installed Node tag and bundled SDL version. `--notices dir` uses local `LICENSE.node` and `LICENSE.sdl2` instead. Extract the entire archive, then open `Play.cmd` for Standard or `Play High.cmd` for Reference. The packaged CLI is `.\node.exe run.mjs`. The native game works offline.
+
+### Controls
+
+| Action | Keyboard / mouse |
+| --- | --- |
+| Start or confirm | Enter or E |
+| Walk, run | WASD, Shift |
+| Look | Drag or arrow keys |
+| Use, pick up, release | E |
+| Call or board an elevator | Approach a landing and press E |
+| Select a floor | Up / Down, then E |
+| Keypad | 0–9 or Left / Right and E, Backspace to clear one digit |
+| Flashlight, cycle lighting, mute | F, L, M |
+| Performance overlay | P |
+| Pause, return to title | Esc, then Q |
+| Presented benchmark from title | B, Esc to interrupt, J on the results screen to save JSON |
+
+On touch screens, drag on the left to walk and on the right to look. Use the on-screen buttons and tap a lift floor. The objective marker follows the avatar's clearance around shelves and railings. Try `?play&mute` to go directly to the first area or `?profile=webHigh` for High. The game starts after closing. L cycles through the five lighting states and back to the story.
+
+## Architecture and workload
+
+- [Shared runtime](../../src/runtime/index.ts) exports an indexed geometry bank, typed instance writer, cluster builder, residency manager, renderer and frame trace through `web-fps-engine/runtime`. A host owns the adapter, device, swapchain or offscreen target, input, sound output and memory counters.
+- [Native](native/platform.mjs) uses Node/V8, Dawn's native GPU binding and SDL for presentation and audio. Windows defaults to D3D12, Linux to Vulkan and macOS to Metal where the binding and driver support it. `--backend vulkan` overrides the default. The renderer currently uses the common Dawn/WebGPU feature set with optional timestamp queries. Direct backend-specific bindless or vendor extensions remain future work.
+- [Web](web.ts) uses a WebGPU canvas, a Blob worker and Web Audio. It consumes the same scene, WGSL, Rapier, puzzle code, time-sampled camera and 24 kHz spatial mix. Browser RSS, GC events and physical VRAM are marked unavailable where the host lacks counters.
+- [Generator](mall.ts) writes stable handles in authoring order. Every Standard instance remains byte-identical at the start of High. Extreme extends that prefix. Selected shelf products become dynamic bodies on demand. Door, elevator and escalator motion is continuous.
+- A coarse opaque depth pass and a max-depth hierarchy feed GPU culling, screen-size LOD with vertex transitions and indirect draws grouped by index topology. Local light selection uses a world-space cluster grid. A shadow atlas holds a cached local light and a moving flashlight. Glass accumulates optical depth independently of draw order. Linear HDR, probe lighting, contact occlusion, emissive surfaces, localized shafts, bloom, edge filtering and tone mapping share a single quality definition.
+- Spatial pages contain up to 256 transforms. A worker prepares upcoming immutable pages from the compiled CPU scene. A bounded GPU cache evicts least-recently-used pages. Immediate demand can gather a page synchronously and is timed. The atlases and source scene are resident on the CPU at startup. This measures instance-page uploads and eviction. Separate disk or network texture streaming is outside v1.0.
+
+The building spans 200 × 150 m with five above-ground floors, two basements, 146,596 m² of deck area, a 30 m atrium and a vaulted roof. It has 120 storefronts, 24 escalators and six lifts. The 34,880 individually addressable supermarket products use 160 mesh definitions and 768 label variants on 242 shelving units, with 144 ceiling fixtures and 60 carts. `inspect` recomputes all counts from the generated scene, including straight-line entrance clearance. The public API retains logical IDs independently of GPU slots.
+
+| Input | Standard | High | Extreme |
+| --- | ---: | ---: | ---: |
+| Logical instances | 76,856 | 158,564 | 510,634 |
+| Placed source triangles | 12,707,812 | 31,010,404 | 109,874,084 |
+| Referenced mesh definitions | 311 | 811 | 2,011 |
+| Material definitions | 85 | 205 | 505 |
+| Referenced atlas regions | 842 | 842 | 1,610 |
+| Placed lights | 502 | 1,000 | 3,000 |
+| Animated transforms | 1,026 | 1,026 | 1,026 |
+| B07 released bodies | 50 | 300 | 1,000 |
+| Audio emitters | 32 | 64 | 128 |
+
+Source triangles sum full-detail geometry across placed instances. Two packed textures hold the referenced artwork regions. The per-frame submitted triangle count includes structure depth, shadows, surfaces and post-processing. Draws, nonempty commands and switches are measured outputs.
+
+## Benchmark protocol
+
+```sh
+npm run mall -- bench --profile nativeReference --repeat 3 --expect-gpu nvidia
+npm run mall -- bench --profile nativeExtreme --repeat 3 --expect-gpu nvidia
+npm run mall -- bench --profile webHigh --repeat 3 --expect-gpu nvidia
+npm run mall -- bench --profile nativeStandard --repeat 3
+npm run mall -- bench --profile webCompatible --repeat 3
+npm run mall -- report
+```
+
+`--expect-gpu` rejects an unexpected vendor or device. Native `--adapter` passes a selection string to Dawn. Use a dedicated output directory per build and machine with `--out path`. Each invocation writes the chosen profile's files at deterministic names, so reuse a directory only to replace that configuration. Keep applications that compete for CPU or GPU time idle. A profile takes about 16 minutes for three pairs. Each pair uses a fresh native process or Chromium session. Cold starts with a new device, atlas, pipeline set and application-level residency cache. The driver and OS caches are uncontrolled. Warm restarts the same route, physics and mixer on the same device and cache. `--cache warm` traverses the complete cold route first and saves only warm output. `--cache cold` runs a fresh capture each time.
+
+**Throughput** renders into an RGBA8 offscreen target without presentation, frame cap or VSync. Two frames may overlap. Frame intervals follow consecutive frame starts, charge the final GPU drain and include stalls. Physics advances at fixed 60 Hz ticks from elapsed wall time. Audio mixes to memory without hardware pacing. **Presented mode** uses the actual window or browser refresh and includes the HUD. Its results are identified separately. A diagnostic run such as `bench --profile nativeStandard --smoke 16` accelerates the route into 16 seconds and skips scoring. It can stress physics catch-up. `--no-hiz` is a native diagnostic switch.
+
+| Profile | Workload | Internal resolution | FPS goal | P99 ceiling | Memory goal |
+| --- | --- | ---: | ---: | ---: | ---: |
+| nativeReference | High | 1920 × 1080 | 120 | 10 ms | 3 GiB GPU |
+| nativeExtreme | Extreme | 2560 × 1440 | 60 | 20 ms | 6 GiB GPU |
+| nativeStandard | Standard | 1280 × 720 | 60 | 22 ms | — |
+| webHigh | High | 1920 × 1080 | 60 | 20 ms | — |
+| webCompatible | Standard | 1280 × 720 | 60 | 22 ms | — |
+| mobileFlagship | Standard | 1280 × 720 | 60 | 22 ms | 1 GiB process |
+| mobile | Standard | 1280 × 720 | 30 | 40 ms | 1 GiB process |
+
+These are engineering goals. The native graphics memory check covers the renderer's tracked allocation payloads. The private driver heap, external output target, swapchain and physical residency are separate. Use platform profiling to assess the full memory budget.
+
+| Seconds | Phase | Event |
+| --- | --- | --- |
+| 0–20 | B01 | Business-hours atrium panorama |
+| 20–40 | B02 | Fast traversal of shopping galleries |
+| 40–60 | B03 | Dense supermarket aisles |
+| 60–80 | B04 | Overlapping glass and reflective displays |
+| 80–100 | B05 | After hours, emergency lighting, blackout, electrical malfunction |
+| 100–120 | B06 | Panoramic lift from 5F to B1 |
+| 120–140 | B07 | Promotion stand collapses at 122 s |
+| 140–160 | B08 | Return to the atrium, finish at the original viewpoint |
+
+The benchmark cuts between test locations. The game allows continuous traversal. `--trace` adds per-frame columns and increases report size. Unavailable values are `null`. GPU times come from timestamp queries where supported. The total spans the first timed pass through the last, with query resolution and readback outside it. CPU main time includes simulation, mixing, visibility and submission. Queue-write timings measure CPU calls. GPU and CPU work may overlap. Per-frame traces report candidates after CPU page selection, visible instances after GPU culling, and the difference as culled.
+
+Average FPS is completed frames divided by elapsed time. Percentiles use nearest rank. A run score is `100 × min(FPS / goalFPS, goalP99 / P99)`. The HTML report uses the median across at least three eligible repetitions, lists each run, reports hitches over 50 ms separately and checks all repetitions for FPS and P99. A run must use the locked workload, complete all phases, keep the selected quality, submit visible work, activate the target body count and have zero required instances dropped. A fallback adapter, wrong device class for mobile, shortened diagnostic or interactive HUD disqualifies scoring.
+
+`report [directories...] --out folder` writes `Mall-Report.html` and `Mall-Report.json` with individual runs, phase breakdowns and matched comparisons. Native / Web efficiency is the median of per-iteration Web FPS divided by native FPS. Match machine, GPU vendor, engine fingerprint, scene, cache state, profile quality and resolution. On hybrid systems also verify the chosen adapter in both hosts. For a single pair use `compare native.json web.json`.
+
+### Sustained and quality checks
+
+- `bench --profile nativeStandard --thermal` or `bench --profile webCompatible --thermal` runs for 1,200 continuous seconds. The clock wraps every 160 seconds. Minute windows and completed traversals are reported independently. Live RSS and heap changes use the end of lap two and the last complete lap, with a 5% target. Collector behavior can affect both. Temperature requires separate device telemetry.
+- On a mobile WebGPU device, load the single file from a secure origin with `?profile=mobile&thermal=1`. Keep the page visible for 20 minutes and tap **Save JSON**. This uses the presented mobile path, requests a wake lock where available and aborts on backgrounding. Desktop mobile emulation is diagnostic.
+- `qa` runs Chromium offline, exercises movement, relay activation, pause, benchmark abort and touch input. A loopback-only throttled download checks the gzipped response at 100 Mbps, zero added latency, from navigation to a rendered, interactive game frame. Browser startup is excluded.
+- `parity --profile nativeStandard` or `parity --profile nativeReference` captures eleven fixed views on both hosts, plus the native path with the depth hierarchy disabled. It writes PNGs and per-pixel comparisons. The guard reports a mean RGB difference of one code level or more, or at least 1% of pixels with any channel differing by over eight levels. It does not run inside measured samples.
+- `shot --profile nativeReference --at 0,42,68,93,111,123,150` saves clean native captures. Use `--light business|closing|emergency|blackout|malfunction` for inspection and `--view=x,y,z,lookX,lookY,lookZ` for a custom camera.
+
+## Agent interface
+
+```sh
+node example/mall/run.mjs agent example/mall/tests/escape.jsonl --profile nativeStandard
+node example/mall/run.mjs agent --profile nativeStandard
+```
+
+The second command reads one JSON object per line from stdin. Every line returns a state or a structured error on stdout. Input uses 60 Hz steps and the same walk, collision, elevator and puzzle logic as the interactive game. No display or native dependencies are needed.
+
+```jsonl
+{"id":"observe","frames":0}
+{"id":"move","input":{"forward":1,"sprint":true},"frames":38}
+{"id":"approach","follow":true,"frames":180}
+{"id":"use","press":"KeyE"}
+{"id":"reset","reset":true,"frames":0}
+```
+
+`frames` accepts 0–3600. `press` is a single keyboard edge. `forward` and `strafe` are signed movement axes. `turn` and `pitch` are radians per tick. `follow` follows the objective using the engine's navigation graph, stopping at an interaction or a modal panel. It never teleports or solves the PIN. Observations expose position, yaw, pitch, floor, objective, prompt, panel, guidance, light, stage, held item state, active bodies and contacts. See [the full scripted route](tests/escape.jsonl) for a reproducible walkthrough.
+
+## Reference policy
+
+[contract.json](contract.json) describes visual requirements and units. [reference.ts](reference.ts) pins the seed, cameras, timings and presets. [reference.lock.json](reference.lock.json) records SHA-256 digests for the generators, motion, sound, geometry, both original raster atlases and the physics dependency version. Text hashes use LF. The renderer and runner have a separate fingerprint so engine revisions can be evaluated against the same content. The HTML and native binaries have independent build hashes.
+
+The artwork is generated by [art/bake.mjs](art/bake.mjs) with `npm ci --prefix example/mall/art`. Normal builds use the checked-in rasters. Rebuilding with different fonts may change the output. Preserve v1.0 and assign a new workload version when changing its content, camera, quality or event contract. CI tests validate the frozen inputs, physical travel, deterministic replay, inventory, full agent route, profiler and comparison guard.

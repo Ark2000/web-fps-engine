@@ -1,0 +1,4 @@
+/example/mall/** text=auto eol=lf
+/example/mall/art/*.z binary
+/src/runtime/** text eol=lf
+/dist/runtime/** text eol=lf

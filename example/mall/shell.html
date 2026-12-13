@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0a1519" />
+    <title>AFTER CLOSING · 闭店之后 — Mall Benchmark v1.0</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        margin: 0;
+        background: #071014;
+        color: #fff0d8;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        font-family: system-ui, sans-serif;
+      }
+      #frame {
+        position: relative;
+        width: min(100vw, 177.777778vh);
+        aspect-ratio: 16/9;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #splash {
+        position: absolute;
+        inset: 0;
+        background: #071014;
+        padding: 20% 10%;
+        font: 600 clamp(12px, 2.2vw, 26px)/1.6 monospace;
+        letter-spacing: 0.1em;
+      }
+      small {
+        display: block;
+        font-size: 58%;
+        color: #84c6b9;
+        margin-top: 1em;
+      }
+      nav {
+        position: absolute;
+        right: 2%;
+        bottom: 12%;
+        display: flex;
+        gap: 5px;
+      }
+      #thermal {
+        position: absolute;
+        top: 3%;
+        left: 2%;
+        font: 600 14px monospace;
+      }
+      button {
+        background: #081317d9;
+        color: #ffefd4;
+        border: 1px solid #f5d7ad82;
+        padding: 11px;
+        border-radius: 3px;
+        font-weight: bold;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (orientation: portrait) {
+        body:after {
+          content: 'Rotate for full view  /  横屏体验';
+          position: absolute;
+          bottom: 16%;
+          font-size: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="frame">
+      <canvas id="world" aria-label="AFTER CLOSING. Enter to play, B for benchmark, M for sound."></canvas>
+      <div id="splash">AFTER CLOSING<small>JINHAI PLAZA &nbsp; / &nbsp; PREPARING THE MALL</small></div>
+      <nav hidden id="controls" aria-label="Game controls">
+        <button data-key="ArrowLeft">◀</button><button data-key="ArrowRight">▶</button
+        ><button data-key="KeyE">USE</button> <button data-key="KeyF">LIGHT</button><button data-key="KeyP">FPS</button
+        ><button data-key="Escape">II</button>
+      </nav>
+      <nav hidden id="actions"><button data-key="KeyJ">JSON</button><button data-key="Escape">EXIT</button></nav>
+      <button hidden id="thermal">SUSTAINED</button>
+    </main>
+    <script>
+      /*INLINE*/
+    </script>
+  </body>
+</html>

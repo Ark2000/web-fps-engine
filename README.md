@@ -1,6 +1,22 @@
 # web-fps-engine
 
-**WebGPU-first** (`three/webgpu` + `three/tsl`, with automatic WebGL2 fallback) first-person puzzle & exploration game engine built for single-file offline HTML delivery and AI-assisted game authoring — featuring its own **Analog-Tactile WebGPU** visual, physical, and acoustic identity.
+An agent-native, cross-platform engine for immersive first-person exploration and puzzle games. Native runtime performance defines the reference. The web runtime provides portable, single-file delivery.
+
+## AFTER CLOSING · Mall Benchmark v1.0
+
+[Play, automate and measure the continuous mall](example/mall/README.md) from the source checkout. The new `web-fps-engine/runtime` entry takes a GPU device and an output surface. One scene compiler feeds native Dawn (D3D12, Vulkan or Metal) and browser WebGPU. Both hosts use the same WGSL shaders, game logic, spatial queries, Rapier simulation and replay clock.
+
+```sh
+npm ci
+npm run mall:install
+npm run mall -- play --profile nativeStandard
+npm run mall -- build
+npm run mall -- agent example/mall/tests/escape.jsonl --profile nativeStandard
+npm run mall -- bench --profile nativeReference --repeat 3
+npm run mall -- report
+```
+
+The existing Three.js and TSL browser API and its WebGL2 fallback remain available to existing games. The mall uses the direct GPU runtime and requires WebGPU in the browser.
 
 ## Highlights (`v0.3.0`)
 

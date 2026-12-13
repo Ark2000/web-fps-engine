@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "rootDir": "../..", "types": ["node", "@webgpu/types"] },
+  "include": ["*.ts", "../../src/runtime/*.d.ts"]
+}

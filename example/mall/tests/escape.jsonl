@@ -1,0 +1,17 @@
+{"id":"start","frames":0}
+{"id":"relay","follow":true,"frames":600}
+{"id":"service","press":"KeyE","frames":1}
+{"id":"call","follow":true,"frames":1800,"input":{"sprint":true}}
+{"id":"board","press":"KeyE","frames":540}
+{"id":"market","press":"KeyE","frames":360}
+{"id":"reception","follow":true,"frames":1800,"input":{"sprint":true}}
+{"id":"receipt","press":"KeyE","frames":45}
+{"id":"return","follow":true,"frames":1800,"input":{"sprint":true}}
+{"id":"board","press":"KeyE","frames":540}
+{"id":"atrium","press":"KeyE","frames":360}
+{"id":"exit","follow":true,"frames":1800,"input":{"sprint":true}}
+{"id":"terminal","press":"KeyE"}
+{"press":"Digit8"}
+{"press":"Digit0"}
+{"press":"Digit2"}
+{"id":"outside","press":"Digit2"}

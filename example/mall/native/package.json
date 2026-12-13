@@ -1,0 +1,9 @@
+{
+  "name": "wfe-native-host",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@kmamal/gpu": "1.0.0-8",
+    "@kmamal/sdl": "0.11.13"
+  }
+}

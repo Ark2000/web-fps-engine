@@ -1,7 +1,7 @@
 {
   "name": "web-fps-engine",
   "version": "0.3.0",
-  "description": "WebGPU-first first-person puzzle & exploration game engine with TSL shaders, scene/lighting/motion/item subsystems, and procedural resource libraries",
+  "description": "Agent-native, cross-platform first-person adventure engine with native GPU and offline Web runtimes",
   "type": "module",
   "sideEffects": false,
   "bin": {
@@ -44,6 +44,10 @@
       "types": "./dist/qa/probe.d.ts",
       "default": "./dist/qa/probe.js"
     },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "default": "./dist/runtime/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -53,10 +57,13 @@
   ],
   "scripts": {
     "build": "node scripts/build-pkg.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p example/mall/tsconfig.json",
+    "mall": "node example/mall/run.mjs",
+    "mall:install": "npm ci --prefix example/mall/native",
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@webgpu/types": "0.1.74",
     "esbuild": "^0.28.2"
   },
   "peerDependencies": {
@@ -72,8 +79,10 @@
     "subset-font": { "optional": true }
   },
   "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.12.0",
     "@types/node": "^22.10.0",
     "@types/three": "^0.187.0",
+    "fflate": "0.8.4",
     "playwright-core": "^1.66.0",
     "subset-font": "^2.5.0",
     "three": "0.187.0",

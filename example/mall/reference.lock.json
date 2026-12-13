@@ -1,0 +1,21 @@
+{
+  "assets": {
+    "contract.json": "bfcd18b12cd73325d4d6dbabdcd29cbdf2fff1b70132bba8ce7632d452a5fb54",
+    "reference.ts": "ece5cfbbf3e481d22cbfd672c49900c6c494df7cc7c4b309f14cb461f7c6d077",
+    "layout.ts": "9ae26014259e86df6f654523426f79cbd42e9b841628a53d369f1d6c2f3c9df1",
+    "materials.ts": "39cb4d53a53c5fce75f7458adc34faa20aec4b3d436848eb0971698932db85ac",
+    "architecture.ts": "20345dd04fe87a832ac31630e32c77397aa393fb1834448fa1f4a6746e0863a8",
+    "shops.ts": "44fea0f3c8a46011b15a6088e0d8ec4895ebfc8d9b989b7122447818d19be0db",
+    "mall.ts": "d6723ce6c20801744f311197fa1d403d9eb4b7ceffad9643592aa862182cf0cd",
+    "simulation.ts": "dad69b6e5bdf6c772bbe457ff3655c93709b285af5822856ad8c0a5c911d8a63",
+    "audio.ts": "4354c95ca071094afbacbf2207a4b0e7f46893d35d1a51843c04c2d10edd383c",
+    "art/print.z": "d385ef976e7535148f4e971f2e49c706f26376a6fc888f1cc157d53b7406fca3",
+    "art/goods.z": "23ad6585cef34ebcde30d29d459440760acbdf32a80dc2c0834084e2c0509f3c",
+    "../../src/core/rng.ts": "747aa98adc79b8bd239a6582b2c850460440f13814b94517fe5037b014d7b822",
+    "../../src/library/sfx.ts": "09770f1ffcf3511ba3874bcd0f261913f67159dda7d187d02fcf755bf1995a7b",
+    "../../src/runtime/geometry.ts": "f193a50cf877fbea888c32720d68273c9091f85670510e6c08657ea1d654b08c",
+    "../../src/runtime/scene.ts": "1724059d86082f6db5b4523f2ef37957baaef185738540cf74521c1b900d626d"
+  },
+  "physics": "0.12.0",
+  "fingerprint": "2129f2d0b61b611ed3cdd54f5456579378dea7ca6c36e656c539198478202bae"
+}

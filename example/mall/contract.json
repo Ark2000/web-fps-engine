@@ -1,0 +1,23 @@
+{
+  "id": "Mall Benchmark v1.0",
+  "space": "metres, right-handed, Y up",
+  "route": { "phaseSeconds": 20, "phases": 8, "clock": "wall", "physicsHz": 60, "collapseAt": 122, "seed": 537396737 },
+  "quality": {
+    "lighting": ["business", "closing", "emergency", "blackout", "malfunction"],
+    "material": "GGX metallic roughness, linear lights, RGBA16F radiance, ACES curve",
+    "indirect": "baked irradiance volume, grounding atlas, screen-space ambient obscurance",
+    "lights": "clustered point and spot, local shadow cache, moving flashlight",
+    "glass": "weighted colour and optical depth, environment reflection, screen-space enhancement at High and Extreme",
+    "details": "emissive displays, decals, alpha masks, local fog and shafts, bloom, edge AA",
+    "filtering": "sRGB artwork, mip chain, anisotropic filtering",
+    "visibility": "conservative structural depth pyramid, screen-space mesh LOD, indirect lists",
+    "audio": "24 kHz two-channel listener mix with virtualized ambient sources",
+    "missingResidentInstances": 0
+  },
+  "units": {
+    "sourceTriangles": "sum of triangles at source LOD over placed instances",
+    "textureRegions": "distinct referenced artwork cells in two packed atlases",
+    "submittedTriangles": "indexed counts and direct draws including depth, shadows and fullscreen passes",
+    "gpuBytes": "allocated engine texture and buffer payloads, excludes driver overhead and swapchain"
+  }
+}
