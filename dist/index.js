@@ -1,6 +1,9 @@
 import {
-  EntityBus
-} from "./chunk-NNZ6CDVB.js";
+  EntityBus,
+  Escalator,
+  ObservationWatcher,
+  SeamlessLoopSystem
+} from "./chunk-NBOI5ZT2.js";
 import {
   Atmosphere,
   FlashlightRig,
@@ -50,7 +53,7 @@ import {
   generateSfxSamples,
   materialInfo,
   meterUVs
-} from "./chunk-I744QM4C.js";
+} from "./chunk-IQKREZG7.js";
 import {
   SceneBuilder,
   applyWorldUVs,
@@ -625,9 +628,253 @@ var scratch = {
 };
 
 // src/render/RenderPipeline.ts
-import * as THREE3 from "three/webgpu";
-import { pass, uniform, screenUV, vec4 as vec42, float as float2, clamp as clamp3 } from "three/tsl";
+import * as THREE4 from "three/webgpu";
+import { pass, uniform as uniform2, screenUV, vec4 as vec43, float as float3, clamp as clamp3 } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
+
+// src/render/FastBloomNode.ts
+import * as THREE3 from "three/webgpu";
+import {
+  Fn,
+  nodeObject,
+  passTexture,
+  texture,
+  uniform,
+  uv,
+  vec2,
+  vec4,
+  float,
+  max,
+  mix as mix2,
+  smoothstep,
+  luminance,
+  context
+} from "three/tsl";
+var _quad = new THREE3.QuadMesh(void 0);
+var _size = new THREE3.Vector2();
+var _rendererState;
+var FastBloomNode = class extends THREE3.Node {
+  static get type() {
+    return "FastBloomNode";
+  }
+  inputNode;
+  strength;
+  radius;
+  threshold;
+  smoothWidth;
+  _levels;
+  _resolutionScale;
+  _targets = [];
+  _upTargets = [];
+  _highPassMat = null;
+  _downMats = [];
+  _upMats = [];
+  _downTexels = [];
+  _upTexels = [];
+  _blurMat = null;
+  _blurTexel = null;
+  _textureOutput;
+  constructor(inputNode, opts = {}) {
+    super("vec4");
+    this.inputNode = inputNode;
+    this._levels = Math.max(1, Math.min(4, Math.round(opts.levels ?? 2)));
+    this._resolutionScale = Math.max(0.125, Math.min(0.5, opts.resolutionScale ?? 0.25));
+    this.strength = uniform(opts.strength ?? 1);
+    this.radius = uniform(opts.radius ?? 0.65);
+    this.threshold = uniform(opts.threshold ?? 0.75);
+    this.smoothWidth = uniform(opts.smoothWidth ?? 0.15);
+    const mkRT = (name) => {
+      const rt = new THREE3.RenderTarget(1, 1, {
+        depthBuffer: false,
+        type: THREE3.HalfFloatType,
+        minFilter: THREE3.LinearFilter,
+        magFilter: THREE3.LinearFilter
+      });
+      rt.texture.name = name;
+      rt.texture.generateMipmaps = false;
+      return rt;
+    };
+    for (let i = 0; i < this._levels; i++) {
+      this._targets.push(mkRT(`WfeFastBloom.down${i}`));
+    }
+    if (this._levels === 1) {
+      this._upTargets.push(mkRT("WfeFastBloom.blurA"));
+      this._upTargets.push(mkRT("WfeFastBloom.blurB"));
+      this._textureOutput = passTexture(this, this._upTargets[1].texture);
+    } else {
+      for (let i = 0; i < this._levels - 1; i++) {
+        this._upTargets.push(mkRT(`WfeFastBloom.up${i}`));
+      }
+      this._textureOutput = passTexture(this, this._upTargets[0].texture);
+    }
+    ;
+    this.updateBeforeType = "frame";
+  }
+  get levels() {
+    return this._levels;
+  }
+  getTextureNode() {
+    return this._textureOutput;
+  }
+  setResolutionScale(scale) {
+    this._resolutionScale = Math.max(0.125, Math.min(0.5, scale));
+    return this;
+  }
+  setSize(width, height) {
+    let w = Math.max(2, Math.floor(width * this._resolutionScale));
+    let h = Math.max(2, Math.floor(height * this._resolutionScale));
+    for (let i = 0; i < this._levels; i++) {
+      const rt = this._targets[i];
+      if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
+      if (this._downTexels[i]) this._downTexels[i].value.set(1 / w, 1 / h);
+      if (i < this._upTargets.length) {
+        const ut = this._upTargets[i];
+        if (ut.width !== w || ut.height !== h) ut.setSize(w, h);
+      }
+      if (this._upTexels[i]) this._upTexels[i].value.set(1 / w, 1 / h);
+      w = Math.max(2, Math.floor(w / 2));
+      h = Math.max(2, Math.floor(h / 2));
+    }
+    if (this._levels === 1) {
+      const rw = this._targets[0].width;
+      const rh = this._targets[0].height;
+      for (const ut of this._upTargets) {
+        if (ut.width !== rw || ut.height !== rh) ut.setSize(rw, rh);
+      }
+      if (this._blurTexel) this._blurTexel.value.set(1 / rw, 1 / rh);
+    }
+  }
+  updateBefore(frame) {
+    const { renderer } = frame;
+    _rendererState = THREE3.RendererUtils.resetRendererState(renderer, _rendererState);
+    const size = renderer.getDrawingBufferSize(_size);
+    this.setSize(size.width, size.height);
+    renderer.setRenderTarget(this._targets[0]);
+    _quad.material = this._highPassMat;
+    _quad.name = "FastBloom [HighPass]";
+    _quad.render(renderer);
+    if (this._levels === 1) {
+      const matA = this._downMats[0];
+      renderer.setRenderTarget(this._upTargets[0]);
+      _quad.material = matA;
+      _quad.name = "FastBloom [Kawase 0]";
+      _quad.render(renderer);
+      renderer.setRenderTarget(this._upTargets[1]);
+      _quad.material = this._blurMat;
+      _quad.name = "FastBloom [Kawase 1]";
+      _quad.render(renderer);
+    } else {
+      for (let i = 1; i < this._levels; i++) {
+        renderer.setRenderTarget(this._targets[i]);
+        _quad.material = this._downMats[i - 1];
+        _quad.name = `FastBloom [Down ${i}]`;
+        _quad.render(renderer);
+      }
+      for (let i = this._levels - 2; i >= 0; i--) {
+        renderer.setRenderTarget(this._upTargets[i]);
+        _quad.material = this._upMats[i];
+        _quad.name = `FastBloom [Up ${i}]`;
+        _quad.render(renderer);
+      }
+    }
+    THREE3.RendererUtils.restoreRendererState(renderer, _rendererState);
+    return void 0;
+  }
+  setup(builder) {
+    const sharedContext = context(builder.getSharedContext());
+    if (!this._highPassMat) {
+      const m = new THREE3.NodeMaterial();
+      m.name = "WfeFastBloom_HighPass";
+      m.contextNode = sharedContext;
+      m.fragmentNode = Fn(() => {
+        const col = this.inputNode;
+        const lum = luminance(col.rgb);
+        const soft = smoothstep(this.threshold, this.threshold.add(max(this.smoothWidth, float(1e-3))), lum);
+        const karis = float(1).div(float(1).add(lum.mul(0.25)));
+        return vec4(col.rgb.mul(soft).mul(karis), float(1));
+      })();
+      m.needsUpdate = true;
+      this._highPassMat = m;
+    }
+    const makeKawase = (srcTex, texelUniform, spread, name, mulStrength = false) => {
+      const m = new THREE3.NodeMaterial();
+      m.name = name;
+      m.fragmentNode = Fn(() => {
+        const st = uv();
+        const o = texelUniform.mul(this.radius.add(float(spread)));
+        const c = texture(srcTex, st).rgb.mul(4);
+        const d1 = texture(srcTex, st.add(vec2(o.x, o.y))).rgb;
+        const d2 = texture(srcTex, st.add(vec2(o.x.negate(), o.y))).rgb;
+        const d3 = texture(srcTex, st.add(vec2(o.x, o.y.negate()))).rgb;
+        const d4 = texture(srcTex, st.add(vec2(o.x.negate(), o.y.negate()))).rgb;
+        let sum = c.add(d1).add(d2).add(d3).add(d4).mul(0.125);
+        if (mulStrength) sum = sum.mul(this.strength);
+        return vec4(sum, float(1));
+      })();
+      m.needsUpdate = true;
+      return m;
+    };
+    if (this._levels === 1) {
+      if (!this._downMats.length) {
+        const u0 = uniform(new THREE3.Vector2(1 / 320, 1 / 180));
+        this._downTexels = [u0];
+        this._blurTexel = u0;
+        this._downMats.push(makeKawase(this._targets[0].texture, u0, 0.5, "WfeFastBloom_Kawase0", false));
+        this._blurMat = makeKawase(this._upTargets[0].texture, u0, 1.5, "WfeFastBloom_Kawase1", true);
+      }
+    } else if (!this._downMats.length) {
+      for (let i = 0; i < this._levels; i++) {
+        this._downTexels.push(uniform(new THREE3.Vector2(1 / 320, 1 / 180)));
+        this._upTexels.push(uniform(new THREE3.Vector2(1 / 320, 1 / 180)));
+      }
+      for (let i = 1; i < this._levels; i++) {
+        this._downMats.push(
+          makeKawase(this._targets[i - 1].texture, this._downTexels[i - 1], 0.5, `WfeFastBloom_Down${i}`, false)
+        );
+      }
+      for (let i = this._levels - 2; i >= 0; i--) {
+        const lowerTex = i === this._levels - 2 ? this._targets[i + 1].texture : this._upTargets[i + 1].texture;
+        const baseTex = this._targets[i].texture;
+        const uTexel = this._upTexels[i + 1];
+        const isFinal = i === 0;
+        const m = new THREE3.NodeMaterial();
+        m.name = `WfeFastBloom_Up${i}`;
+        m.fragmentNode = Fn(() => {
+          const st = uv();
+          const o = uTexel.mul(this.radius.add(float(0.85)));
+          const h1 = texture(lowerTex, st.add(vec2(o.x.negate(), float(0)))).rgb;
+          const h2 = texture(lowerTex, st.add(vec2(o.x, float(0)))).rgb;
+          const v1 = texture(lowerTex, st.add(vec2(float(0), o.y.negate()))).rgb;
+          const v2 = texture(lowerTex, st.add(vec2(float(0), o.y))).rgb;
+          const d1 = texture(lowerTex, st.add(vec2(o.x.negate(), o.y.negate()))).rgb.mul(2);
+          const d2 = texture(lowerTex, st.add(vec2(o.x, o.y.negate()))).rgb.mul(2);
+          const d3 = texture(lowerTex, st.add(vec2(o.x.negate(), o.y))).rgb.mul(2);
+          const d4 = texture(lowerTex, st.add(vec2(o.x, o.y))).rgb.mul(2);
+          const up = h1.add(h2).add(v1).add(v2).add(d1).add(d2).add(d3).add(d4).div(12);
+          const base = texture(baseTex, st).rgb;
+          let out = mix2(base, up, float(0.62)).add(up.mul(0.35));
+          if (isFinal) out = out.mul(this.strength);
+          return vec4(out, float(1));
+        })();
+        m.needsUpdate = true;
+        this._upMats[i] = m;
+      }
+    }
+    return this._textureOutput;
+  }
+  dispose() {
+    for (const rt of this._targets) rt.dispose();
+    for (const rt of this._upTargets) rt.dispose();
+    this._highPassMat?.dispose();
+    this._blurMat?.dispose();
+    for (const m of this._downMats) m.dispose();
+    for (const m of this._upMats) m?.dispose();
+    super.dispose();
+  }
+};
+var fastBloom = (inputNode, opts) => nodeObject(new FastBloomNode(nodeObject(inputNode), opts));
+
+// src/render/RenderPipeline.ts
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { ao as gtao } from "three/addons/tsl/display/GTAONode.js";
 
@@ -686,76 +933,76 @@ var DynamicResolution = class {
 
 // src/render/chunks/tsl.ts
 import {
-  Fn,
-  float,
-  vec2,
+  Fn as Fn2,
+  float as float2,
+  vec2 as vec22,
   vec3,
-  vec4,
+  vec4 as vec42,
   dot,
   fract,
   sin,
   clamp as clamp2,
   pow,
-  mix as mix2,
-  smoothstep,
-  max,
+  mix as mix3,
+  smoothstep as smoothstep2,
+  max as max2,
   length,
   sub,
   mul,
   add
 } from "three/tsl";
-var acesFilm = Fn(([col]) => {
-  const x = max(col, vec3(0));
+var acesFilm = Fn2(([col]) => {
+  const x = max2(col, vec3(0));
   const a = x.mul(x.mul(2.51).add(0.03));
   const b = x.mul(x.mul(2.43).add(0.59)).add(0.14);
   return clamp2(a.div(b), 0, 1);
 });
-var linearToSrgb = Fn(([col]) => {
+var linearToSrgb = Fn2(([col]) => {
   const c = clamp2(col, 0, 1);
   const lo = c.mul(12.92);
   const hi = pow(c, vec3(1 / 2.4)).mul(1.055).sub(0.055);
-  return mix2(lo, hi, smoothstep(31308e-7, 31309e-7, c));
+  return mix3(lo, hi, smoothstep2(31308e-7, 31309e-7, c));
 });
-var hash12 = Fn(([p]) => {
-  const h = dot(p, vec2(127.1, 311.7));
+var hash12 = Fn2(([p]) => {
+  const h = dot(p, vec22(127.1, 311.7));
   return fract(sin(h).mul(43758.5453123));
 });
-var triangularDither = Fn(([uvNode, timeNode]) => {
-  const seed = uvNode.mul(vec2(1920, 1080)).add(fract(timeNode.mul(13.37)).mul(97));
+var triangularDither = Fn2(([uvNode, timeNode]) => {
+  const seed = uvNode.mul(vec22(1920, 1080)).add(fract(timeNode.mul(13.37)).mul(97));
   const r1 = hash12(seed);
-  const r2 = hash12(seed.add(vec2(17.13, 31.7)));
+  const r2 = hash12(seed.add(vec22(17.13, 31.7)));
   return r1.add(r2).sub(1).div(255);
 });
-var filmGrain = Fn(([uvNode, timeNode, amount]) => {
-  const seed = uvNode.mul(vec2(1280, 720)).add(fract(timeNode.mul(24)).mul(vec2(137, 293)));
+var filmGrain = Fn2(([uvNode, timeNode, amount]) => {
+  const seed = uvNode.mul(vec22(1280, 720)).add(fract(timeNode.mul(24)).mul(vec22(137, 293)));
   const n = hash12(seed).sub(0.5);
   return n.mul(amount);
 });
-var vignette = Fn(([uvNode, strength, softness]) => {
-  const d = length(sub(uvNode, vec2(0.5, 0.5)));
-  const v = smoothstep(float(0.85), max(float(0.1), float(0.85).sub(softness)), d);
-  return mix2(float(1).sub(strength), float(1), v);
+var vignette = Fn2(([uvNode, strength, softness]) => {
+  const d = length(sub(uvNode, vec22(0.5, 0.5)));
+  const v = smoothstep2(float2(0.85), max2(float2(0.1), float2(0.85).sub(softness)), d);
+  return mix3(float2(1).sub(strength), float2(1), v);
 });
-var wfeOpticalGrade = Fn(([col, warmth, contrast]) => {
+var wfeOpticalGrade = Fn2(([col, warmth, contrast]) => {
   const luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
   const shadowTint = vec3(0.95, 0.99, 1.05);
-  const highTint = mix2(vec3(1, 1, 1), vec3(1.05, 1.01, 0.94), warmth);
-  const graded = col.mul(mix2(shadowTint, highTint, smoothstep(0.14, 0.78, luma)));
-  const contrasted = mix2(graded, graded.mul(graded).mul(float(3).sub(graded.mul(2))), contrast);
+  const highTint = mix3(vec3(1, 1, 1), vec3(1.05, 1.01, 0.94), warmth);
+  const graded = col.mul(mix3(shadowTint, highTint, smoothstep2(0.14, 0.78, luma)));
+  const contrasted = mix3(graded, graded.mul(graded).mul(float2(3).sub(graded.mul(2))), contrast);
   return clamp2(contrasted, 0, 1);
 });
 function buildDefaultGradeNode(ctx) {
-  return Fn(() => {
-    const aoFactor = mix2(float(1), clamp2(ctx.ao, 0, 1), ctx.aoStrength);
+  return Fn2(() => {
+    const aoFactor = mix3(float2(1), clamp2(ctx.ao, 0, 1), ctx.aoStrength);
     const halationBloom = ctx.bloom.rgb.mul(vec3(1.04, 0.99, 0.94));
     const hdr = add(mul(ctx.color.rgb, aoFactor), mul(halationBloom, ctx.bloomStrength)).mul(ctx.exposure);
     const mapped = acesFilm(hdr);
     const graded = wfeOpticalGrade(mapped, ctx.warmth, ctx.contrast);
-    const vig = vignette(ctx.uv, ctx.vignetteStrength, float(0.55));
+    const vig = vignette(ctx.uv, ctx.vignetteStrength, float2(0.55));
     const gr = filmGrain(ctx.uv, ctx.time, ctx.grainStrength);
     const srgb = linearToSrgb(clamp2(graded.mul(vig).add(gr), 0, 1));
     const dithered = clamp2(srgb.add(triangularDither(ctx.uv, ctx.time)), 0, 1);
-    return vec4(dithered, float(1));
+    return vec42(dithered, float2(1));
   })();
 }
 
@@ -789,19 +1036,19 @@ var RenderPipeline2 = class {
     const bloomOn = this.bloomCfg !== false && engine.tier.bloomLevels > 0;
     const aoOn = this.aoCfg !== false && engine.tier.ao !== "off";
     this.uniforms = {
-      pixel: uniform(new THREE3.Vector2(1 / 1280, 1 / 720)),
-      time: uniform(0),
-      near: uniform(this.camera.near),
-      far: uniform(this.camera.far),
-      bloomStrength: uniform(bloomOn ? typeof this.bloomCfg === "object" ? this.bloomCfg.strength ?? 0.35 : 0.35 : 0),
-      aoStrength: uniform(aoOn ? 1 : 0),
-      exposure: uniform(opts.exposure ?? 1),
-      vignetteStrength: uniform(opts.vignette ?? 0.28),
-      grainStrength: uniform(opts.grain ?? 0.018),
-      warmth: uniform(opts.warmth ?? 0.35),
-      contrast: uniform(opts.contrast ?? 0.12)
+      pixel: uniform2(new THREE4.Vector2(1 / 1280, 1 / 720)),
+      time: uniform2(0),
+      near: uniform2(this.camera.near),
+      far: uniform2(this.camera.far),
+      bloomStrength: uniform2(bloomOn ? typeof this.bloomCfg === "object" ? this.bloomCfg.strength ?? 0.35 : 0.35 : 0),
+      aoStrength: uniform2(aoOn ? 1 : 0),
+      exposure: uniform2(opts.exposure ?? 1),
+      vignetteStrength: uniform2(opts.vignette ?? 0.28),
+      grainStrength: uniform2(opts.grain ?? 0.018),
+      warmth: uniform2(opts.warmth ?? 0.35),
+      contrast: uniform2(opts.contrast ?? 0.12)
     };
-    this.pipeline = new THREE3.RenderPipeline(engine.renderer);
+    this.pipeline = new THREE4.RenderPipeline(engine.renderer);
     this.pipeline.outputColorTransform = false;
     this.rebuildGraph(engine.tier);
     const w = typeof window !== "undefined" ? window.innerWidth : 1280;
@@ -826,15 +1073,27 @@ var RenderPipeline2 = class {
     const viewDistance = this.scenePass.getViewZNode().negate();
     const linearDepth = this.scenePass.getLinearDepthNode();
     const useBloom = this.bloomCfg !== false && tier.bloomLevels > 0;
-    let bloomOut = vec42(0, 0, 0, 0);
+    let bloomOut = vec43(0, 0, 0, 0);
     if (useBloom) {
       const cfg = typeof this.bloomCfg === "object" ? this.bloomCfg : {};
       const strength = cfg.strength ?? 0.35;
       const radius = cfg.radius ?? 0.45;
       const threshold = cfg.threshold ?? 0.9;
-      this.bloomNode = bloom(sceneColor, 1, radius, threshold);
-      if (cfg.smoothWidth !== void 0 && this.bloomNode.smoothWidth) {
-        this.bloomNode.smoothWidth.value = cfg.smoothWidth;
+      const useCinema = cfg.mode === "cinema" || cfg.mode === void 0 && tier.bloomLevels >= 4;
+      if (useCinema) {
+        this.bloomNode = bloom(sceneColor, 1, radius, threshold);
+        if (cfg.smoothWidth !== void 0 && this.bloomNode.smoothWidth) {
+          this.bloomNode.smoothWidth.value = cfg.smoothWidth;
+        }
+      } else {
+        this.bloomNode = fastBloom(sceneColor, {
+          strength: 1,
+          radius,
+          threshold,
+          smoothWidth: cfg.smoothWidth ?? 0.15,
+          levels: cfg.levels ?? tier.bloomLevels,
+          resolutionScale: cfg.resolutionScale ?? 0.25
+        });
       }
       this.uniforms.bloomStrength.value = strength;
       bloomOut = this.bloomNode;
@@ -843,7 +1102,7 @@ var RenderPipeline2 = class {
       this.uniforms.bloomStrength.value = 0;
     }
     const useAO = this.aoCfg !== false && tier.ao !== "off";
-    let aoOut = float2(1);
+    let aoOut = float3(1);
     if (useAO) {
       const cfg = typeof this.aoCfg === "object" ? this.aoCfg : {};
       this.aoNode = gtao(sceneDepth, null, this.camera);
@@ -924,13 +1183,298 @@ var RenderPipeline2 = class {
   }
 };
 
+// src/render/PlanarReflection.ts
+import * as THREE5 from "three/webgpu";
+import {
+  Fn as Fn3,
+  texture as texture2,
+  uniform as uniform3,
+  screenUV as screenUV2,
+  vec2 as vec24,
+  vec3 as vec33,
+  float as float4,
+  clamp as clamp4,
+  max as max3,
+  pow as pow2,
+  dot as dot2,
+  normalize,
+  normalWorld,
+  positionWorld,
+  cameraPosition
+} from "three/tsl";
+var PlanarReflection = class {
+  target;
+  camera;
+  planeY;
+  resolutionScale;
+  updateEvery;
+  excludeObjects;
+  enabled = true;
+  _planeY;
+  _frame = 0;
+  _width = 256;
+  _height = 144;
+  _savedVis = [];
+  constructor(opts = {}) {
+    this._planeY = opts.planeY ?? 0;
+    this.planeY = uniform3(this._planeY);
+    this.resolutionScale = Math.max(0.15, Math.min(0.75, opts.resolutionScale ?? 0.35));
+    this.updateEvery = Math.max(1, Math.round(opts.updateEvery ?? 1));
+    this.excludeObjects = opts.excludeObjects ? [...opts.excludeObjects] : [];
+    this.target = new THREE5.RenderTarget(this._width, this._height, {
+      minFilter: THREE5.LinearFilter,
+      magFilter: THREE5.LinearFilter,
+      depthBuffer: true,
+      type: THREE5.UnsignedByteType
+    });
+    this.target.texture.name = "WfePlanarReflection";
+    this.target.texture.generateMipmaps = false;
+    this.camera = new THREE5.PerspectiveCamera(65, 16 / 9, 0.08, 120);
+  }
+  get texture() {
+    return this.target.texture;
+  }
+  setPlaneY(y) {
+    this._planeY = y;
+    this.planeY.value = y;
+  }
+  exclude(...objects) {
+    for (const o of objects) {
+      if (!this.excludeObjects.includes(o)) this.excludeObjects.push(o);
+    }
+    return this;
+  }
+  resize(mainWidth, mainHeight) {
+    const w = Math.max(64, Math.round(mainWidth * this.resolutionScale));
+    const h = Math.max(36, Math.round(mainHeight * this.resolutionScale));
+    if (w !== this._width || h !== this._height) {
+      this._width = w;
+      this._height = h;
+      this.target.setSize(w, h);
+    }
+  }
+  /**
+   * Render the mirrored scene into `this.target` before the main scene pass.
+   * Safe for WebGPU because excluded floor meshes are hidden during the render pass.
+   */
+  render(renderer, scene, mainCamera) {
+    if (!this.enabled) return false;
+    if (mainCamera.position.y <= this._planeY + 0.02) return false;
+    if (this._frame++ % this.updateEvery !== 0) return false;
+    const cam = this.camera;
+    cam.fov = mainCamera.fov;
+    cam.aspect = mainCamera.aspect;
+    cam.near = mainCamera.near;
+    cam.far = mainCamera.far;
+    cam.updateProjectionMatrix();
+    cam.position.copy(mainCamera.position);
+    cam.position.y = 2 * this._planeY - mainCamera.position.y;
+    const fwd = new THREE5.Vector3(0, 0, -1).applyQuaternion(mainCamera.quaternion);
+    const up = new THREE5.Vector3(0, 1, 0).applyQuaternion(mainCamera.quaternion);
+    fwd.y = -fwd.y;
+    up.y = -up.y;
+    cam.up.copy(up);
+    cam.lookAt(cam.position.x + fwd.x, cam.position.y + fwd.y, cam.position.z + fwd.z);
+    cam.updateMatrixWorld();
+    const ex = this.excludeObjects;
+    this._savedVis.length = ex.length;
+    for (let i = 0; i < ex.length; i++) {
+      this._savedVis[i] = ex[i].visible;
+      ex[i].visible = false;
+    }
+    const prevTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(prevTarget);
+    for (let i = 0; i < ex.length; i++) {
+      ex[i].visible = this._savedVis[i];
+    }
+    return true;
+  }
+  dispose() {
+    this.target.dispose();
+  }
+};
+function planarReflectionNode(reflection, opts = {}) {
+  const uStrength = uniform3(opts.strength ?? 0.42);
+  const uPower = uniform3(opts.fresnelPower ?? 3.2);
+  const uDistort = uniform3(opts.distortion ?? 4e-3);
+  const tint = opts.tint ?? [0.95, 0.96, 1];
+  return Fn3(() => {
+    const viewDir = normalize(cameraPosition.sub(positionWorld));
+    const ndv = clamp4(dot2(normalize(normalWorld), viewDir), 0, 1);
+    const fresnel = pow2(float4(1).sub(ndv), uPower).mul(0.85).add(0.15);
+    const wobble = vec24(
+      positionWorld.x.mul(1.7).sin().mul(uDistort),
+      positionWorld.z.mul(1.9).cos().mul(uDistort)
+    );
+    const ruv = clamp4(vec24(screenUV2.x, float4(1).sub(screenUV2.y)).add(wobble), vec24(2e-3), vec24(0.998));
+    const refl = texture2(reflection.texture, ruv).rgb;
+    const fadeDist = clamp4(float4(1).sub(cameraPosition.sub(positionWorld).length().div(42)), 0, 1);
+    return refl.mul(vec33(tint[0], tint[1], tint[2])).mul(fresnel).mul(uStrength).mul(max3(fadeDist, float4(0.15)));
+  })();
+}
+
+// src/render/LiveMonitor.ts
+import * as THREE6 from "three/webgpu";
+import {
+  Fn as Fn4,
+  texture as texture3,
+  uniform as uniform4,
+  uv as uv2,
+  vec2 as vec25,
+  vec3 as vec34,
+  vec4 as vec44,
+  float as float5,
+  sin as sin2,
+  fract as fract2,
+  dot as dot3,
+  clamp as clamp5,
+  smoothstep as smoothstep3
+} from "three/tsl";
+var LiveMonitor = class {
+  target;
+  camera;
+  excludeObjects;
+  enabled = true;
+  fps;
+  accum = 999;
+  savedVis = [];
+  constructor(opts = {}) {
+    const w = Math.max(32, Math.round(opts.width ?? 320));
+    const h = Math.max(32, Math.round(opts.height ?? 180));
+    this.fps = Math.max(1, opts.fps ?? 15);
+    this.excludeObjects = opts.excludeObjects ? [...opts.excludeObjects] : [];
+    this.target = new THREE6.RenderTarget(w, h, {
+      minFilter: THREE6.LinearFilter,
+      magFilter: THREE6.LinearFilter,
+      depthBuffer: true,
+      type: THREE6.UnsignedByteType
+    });
+    this.target.texture.name = "WfeLiveMonitor";
+    this.target.texture.generateMipmaps = false;
+    this.camera = new THREE6.PerspectiveCamera(opts.fov ?? 58, w / h, opts.near ?? 0.1, opts.far ?? 60);
+  }
+  get texture() {
+    return this.target.texture;
+  }
+  setPose(pos, lookAt) {
+    this.camera.position.set(pos[0], pos[1], pos[2]);
+    this.camera.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+    this.camera.updateMatrixWorld();
+    return this;
+  }
+  exclude(...objects) {
+    for (const o of objects) {
+      if (!this.excludeObjects.includes(o)) this.excludeObjects.push(o);
+    }
+    return this;
+  }
+  /** Render if the monitor's refresh interval has elapsed. Returns true when updated. */
+  update(renderer, scene, dt, force = false) {
+    if (!this.enabled) return false;
+    this.accum += Math.max(0, dt);
+    const interval = 1 / this.fps;
+    if (!force && this.accum < interval) return false;
+    this.accum = 0;
+    const ex = this.excludeObjects;
+    this.savedVis.length = ex.length;
+    for (let i = 0; i < ex.length; i++) {
+      this.savedVis[i] = ex[i].visible;
+      ex[i].visible = false;
+    }
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    renderer.render(scene, this.camera);
+    renderer.setRenderTarget(prev);
+    for (let i = 0; i < ex.length; i++) {
+      ex[i].visible = this.savedVis[i];
+    }
+    return true;
+  }
+  dispose() {
+    this.target.dispose();
+  }
+};
+var PoseHistory = class {
+  buf;
+  head = 0;
+  count = 0;
+  constructor(capacity = 240) {
+    const cap = Math.max(8, capacity);
+    this.buf = Array.from({ length: cap }, () => ({ time: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }));
+  }
+  push(time, x, y, z, yaw, pitch) {
+    const s = this.buf[this.head];
+    s.time = time;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.yaw = yaw;
+    s.pitch = pitch;
+    this.head = (this.head + 1) % this.buf.length;
+    if (this.count < this.buf.length) this.count++;
+  }
+  /** Sample the recorded pose `delaySec` seconds ago (clamped to oldest sample). */
+  sample(now4, delaySec, out) {
+    if (this.count === 0) return null;
+    const target = now4 - Math.max(0, delaySec);
+    const cap = this.buf.length;
+    let best = this.buf[(this.head - 1 + cap) % cap];
+    for (let i = 0; i < this.count; i++) {
+      const idx = (this.head - 1 - i + cap) % cap;
+      const s = this.buf[idx];
+      best = s;
+      if (s.time <= target) break;
+    }
+    if (out) {
+      out.time = best.time;
+      out.x = best.x;
+      out.y = best.y;
+      out.z = best.z;
+      out.yaw = best.yaw;
+      out.pitch = best.pitch;
+      return out;
+    }
+    return { ...best };
+  }
+  clear() {
+    this.head = 0;
+    this.count = 0;
+  }
+};
+function createMonitorMaterial(monitor, opts = {}) {
+  const uTime = opts.time ?? uniform4(0);
+  const uScan = uniform4(opts.scanlines ?? 0.16);
+  const uStatic = uniform4(opts.staticAmount ?? 0.06);
+  const uBright = uniform4(opts.brightness ?? 1.25);
+  const scanCount = opts.scanlineCount ?? 140;
+  const tint = opts.tint ?? [0.88, 0.97, 0.94];
+  const mat = new THREE6.MeshBasicNodeMaterial({ fog: false });
+  mat.colorNode = Fn4(() => {
+    const st = uv2();
+    const base = texture3(monitor.texture, st).rgb;
+    const scan = sin2(st.y.mul(float5(scanCount * Math.PI * 2))).mul(0.5).add(0.5);
+    const scanMul = float5(1).sub(uScan.mul(scan));
+    const snow = fract2(sin2(dot3(st.mul(vec25(240, 140)).add(uTime.mul(19)), vec25(12.9898, 78.233))).mul(43758.5453));
+    const vig = clamp5(
+      smoothstep3(0, 0.08, st.x).mul(smoothstep3(0, 0.08, float5(1).sub(st.x))).mul(smoothstep3(0, 0.08, st.y)).mul(smoothstep3(0, 0.08, float5(1).sub(st.y))),
+      0.35,
+      1
+    );
+    const col = base.mul(vec34(tint[0], tint[1], tint[2])).mul(scanMul).add(vec34(snow.sub(0.5).mul(uStatic))).mul(uBright).mul(vig);
+    return vec44(clamp5(col, 0, 3), float5(1));
+  })();
+  return { material: mat, time: uTime, staticAmount: uStatic, brightness: uBright };
+}
+
 // src/render/InstancePool.ts
-import * as THREE4 from "three/webgpu";
+import * as THREE7 from "three/webgpu";
 var InstancePool = class {
   mesh;
   geometry;
   material;
-  baseCenter = new THREE4.Vector3();
+  baseCenter = new THREE7.Vector3();
   baseRadius;
   dynamic;
   capacity;
@@ -967,13 +1511,13 @@ var InstancePool = class {
     this.visible = new Uint8Array(this.capacity);
     this.slotToHandle = new Uint32Array(this.capacity);
     this.handleToSlot = new Int32Array(this.capacity).fill(-1);
-    this.mesh = new THREE4.InstancedMesh(geometry, material, this.capacity);
+    this.mesh = new THREE7.InstancedMesh(geometry, material, this.capacity);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = opts.castShadow ?? true;
     this.mesh.receiveShadow = opts.receiveShadow ?? true;
     if (this.dynamic) {
-      this.mesh.instanceMatrix.setUsage(THREE4.DynamicDrawUsage);
+      this.mesh.instanceMatrix.setUsage(THREE7.DynamicDrawUsage);
     }
   }
   get size() {
@@ -998,8 +1542,8 @@ var InstancePool = class {
     this.handleToSlot = h2s;
     const gpuArr = new Float32Array(nextCap * 16);
     gpuArr.set(this.mesh.instanceMatrix.array);
-    const nextAttr = new THREE4.InstancedBufferAttribute(gpuArr, 16);
-    if (this.dynamic) nextAttr.setUsage(THREE4.DynamicDrawUsage);
+    const nextAttr = new THREE7.InstancedBufferAttribute(gpuArr, 16);
+    if (this.dynamic) nextAttr.setUsage(THREE7.DynamicDrawUsage);
     this.mesh.instanceMatrix = nextAttr;
     this.capacity = nextCap;
     this.dirtyAll = true;
@@ -1181,12 +1725,12 @@ var InstancePool = class {
 };
 
 // src/render/Particles.ts
-import * as THREE5 from "three/webgpu";
-import { uv, length as length2, smoothstep as smoothstep2, float as float3, vec4 as vec43, uniform as uniform2, color as tslColor } from "three/tsl";
-var _m4 = new THREE5.Matrix4();
-var _pos = new THREE5.Vector3();
-var _quat = new THREE5.Quaternion();
-var _scale = new THREE5.Vector3();
+import * as THREE8 from "three/webgpu";
+import { uv as uv3, length as length2, smoothstep as smoothstep4, float as float6, vec4 as vec45, uniform as uniform5, color as tslColor } from "three/tsl";
+var _m4 = new THREE8.Matrix4();
+var _pos = new THREE8.Vector3();
+var _quat = new THREE8.Quaternion();
+var _scale = new THREE8.Vector3();
 var ParticlePool = class {
   mesh;
   /** Alias kept for ergonomics when adding to a scene (`scene.add(pool.points)`). */
@@ -1206,29 +1750,29 @@ var ParticlePool = class {
     this.pos = new Float32Array(opts.count * 3).fill(-999);
     this.vel = new Float32Array(opts.count * 3);
     this.life = new Float32Array(opts.count);
-    const geo = new THREE5.PlaneGeometry(1, 1);
-    const mat = new THREE5.SpriteNodeMaterial({
+    const geo = new THREE8.PlaneGeometry(1, 1);
+    const mat = new THREE8.SpriteNodeMaterial({
       transparent: true,
       depthWrite: false,
-      blending: THREE5.AdditiveBlending
+      blending: THREE8.AdditiveBlending
     });
-    const col = new THREE5.Color(opts.color);
+    const col = new THREE8.Color(opts.color);
     if (opts.glow && opts.glow !== 1) col.multiplyScalar(opts.glow);
-    const uColor = uniform2(col);
-    const uOpacity = uniform2(opts.opacity ?? 1);
+    const uColor = uniform5(col);
+    const uOpacity = uniform5(opts.opacity ?? 1);
     if (opts.map) {
       mat.map = opts.map;
       mat.colorNode = tslColor(col);
       mat.opacityNode = uOpacity;
     } else {
-      const dist = length2(uv().sub(0.5));
-      const disc = float3(1).sub(smoothstep2(0.08, 0.5, dist));
-      mat.colorNode = vec43(uColor, disc.mul(uOpacity));
+      const dist = length2(uv3().sub(0.5));
+      const disc = float6(1).sub(smoothstep4(0.08, 0.5, dist));
+      mat.colorNode = vec45(uColor, disc.mul(uOpacity));
     }
-    this.mesh = new THREE5.InstancedMesh(geo, mat, opts.count);
+    this.mesh = new THREE8.InstancedMesh(geo, mat, opts.count);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
-    this.mesh.instanceMatrix.setUsage(THREE5.DynamicDrawUsage);
+    this.mesh.instanceMatrix.setUsage(THREE8.DynamicDrawUsage);
     this.points = this.mesh;
   }
   emit(x, y, z, n, spread, up, out, span) {
@@ -1370,9 +1914,9 @@ var FirstPersonController = class {
     s.sprint = !s.crouch && !input.zoom && input.sprint && mag > 0.05;
     const speed = s.crouch ? t.crouchSpeed : input.zoom ? t.zoomSpeed : s.sprint ? t.sprintSpeed : t.walkSpeed;
     const cos = Math.cos(s.yaw);
-    const sin2 = Math.sin(s.yaw);
-    const targetVx = (fx * cos + fz * sin2) * inv * speed;
-    const targetVz = (fz * cos - fx * sin2) * inv * speed;
+    const sin3 = Math.sin(s.yaw);
+    const targetVx = (fx * cos + fz * sin3) * inv * speed;
+    const targetVz = (fz * cos - fx * sin3) * inv * speed;
     s.vx = damp(s.vx, targetVx, t.accel, dt);
     s.vz = damp(s.vz, targetVz, t.accel, dt);
     const oldX = s.x;
@@ -1435,7 +1979,7 @@ var FirstPersonController = class {
 };
 
 // src/assets/AssetManager.ts
-import * as THREE6 from "three/webgpu";
+import * as THREE9 from "three/webgpu";
 
 // src/assets/payload.ts
 var MANIFEST_SELECTOR = 'script[type="application/wfe-manifest"]';
@@ -2349,12 +2893,12 @@ var AssetManager = class {
   async makeTexture(id, o) {
     const flipY = o.flipY !== false;
     const bitmap = await this.decodeImage(id, flipY);
-    const tex = new THREE6.Texture(bitmap);
+    const tex = new THREE9.Texture(bitmap);
     tex.name = id;
     tex.flipY = isBitmap(bitmap) ? false : flipY;
-    tex.colorSpace = o.srgb === false ? THREE6.NoColorSpace : THREE6.SRGBColorSpace;
+    tex.colorSpace = o.srgb === false ? THREE9.NoColorSpace : THREE9.SRGBColorSpace;
     tex.generateMipmaps = o.mipmaps !== false;
-    tex.minFilter = o.mipmaps === false ? THREE6.LinearFilter : THREE6.LinearMipmapLinearFilter;
+    tex.minFilter = o.mipmaps === false ? THREE9.LinearFilter : THREE9.LinearMipmapLinearFilter;
     tex.needsUpdate = true;
     const keepCPU = o.keepCPU ?? this.keepCPU;
     const rec = { id, opts: { ...o }, keepCPU, bitmap };
@@ -2391,7 +2935,7 @@ var AssetManager = class {
     };
   }
   applySampler(t, o) {
-    const wrap = o.repeat ? THREE6.RepeatWrapping : THREE6.ClampToEdgeWrapping;
+    const wrap = o.repeat ? THREE9.RepeatWrapping : THREE9.ClampToEdgeWrapping;
     const aniso = Math.max(1, o.aniso ?? 1);
     if (t.wrapS !== wrap || t.wrapT !== wrap || t.anisotropy !== aniso) {
       t.wrapS = t.wrapT = wrap;
@@ -4244,7 +4788,9 @@ export {
   DynamicResolution,
   Engine,
   EntityBus,
+  Escalator,
   FOOTSTEP_SURFACES,
+  FastBloomNode,
   FirstPersonController,
   FlashlightRig,
   HALF_PI,
@@ -4256,6 +4802,7 @@ export {
   LIGHTSTYLE_PRESETS,
   LightRig,
   LightStyle,
+  LiveMonitor,
   Loop,
   MASK_ALL,
   MASK_DOOR,
@@ -4263,17 +4810,21 @@ export {
   MASK_SIGHT,
   MASK_SOLID,
   MATERIAL_NAMES,
+  ObservationWatcher,
   OverlayManager,
   PI,
   PROP_KINDS,
   ParticlePool,
   Payload,
+  PlanarReflection,
+  PoseHistory,
   PrefabKit,
   RenderPipeline2 as RenderPipeline,
   SFX_INFO,
   SFX_PRESETS,
   SaveStore,
   SceneBuilder,
+  SeamlessLoopSystem,
   SequencePlayer,
   SoundLibrary,
   SpatialWorld,
@@ -4299,6 +4850,7 @@ export {
   createLcg,
   createLightFixture,
   createMaterialLibrary,
+  createMonitorMaterial,
   createProp,
   createRng,
   createSkyDome,
@@ -4308,6 +4860,7 @@ export {
   damp,
   decodeBase64Sliced,
   ease,
+  fastBloom,
   fillImpulse,
   filmGrain,
   footstepPresetFor,
@@ -4324,6 +4877,7 @@ export {
   noise1,
   parseLightStyle,
   pickDefaultTier,
+  planarReflectionNode,
   probeCaps,
   resolveLightStyle,
   sampleLightStyle,

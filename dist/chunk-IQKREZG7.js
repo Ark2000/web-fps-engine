@@ -35,7 +35,13 @@ var MATERIAL_NAMES = [
   "asphalt_wet",
   "industrial_glass",
   "emissive_tube",
-  "cardboard_paper"
+  "cardboard_paper",
+  "polished_marble",
+  "terrazzo_floor",
+  "shutter_metal",
+  "mall_wood",
+  "cinema_carpet",
+  "parking_concrete"
 ];
 var TileNoise = class {
   perm;
@@ -409,6 +415,218 @@ var RECIPES = {
       o.height = flute * 0.25 + fibre * 0.15 + tape * 0.2;
       o.alpha = 1;
     }
+  },
+  polished_marble: {
+    surface: "tile",
+    tile: 1.6,
+    bump: 1.2,
+    weather: 0.55,
+    grain: 0.35,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      const tu = u * 2;
+      const tv = v * 2;
+      const ix = Math.floor(tu);
+      const iy = Math.floor(tv);
+      const fu = tu - ix;
+      const fv = tv - iy;
+      const edge = Math.min(fu, 1 - fu, fv, 1 - fv);
+      const grout = 1 - sstep(8e-3, 0.018, edge);
+      const bevel = sstep(8e-3, 0.032, edge);
+      const tint = n.cell(ix, iy);
+      const ox = tint * 0.67;
+      const oy = n.cell(ix + 11, iy + 5) * 0.73;
+      const warp = n.fbm(u + ox, v + oy, 2, 4, 0.55) * 0.22;
+      const r1 = n.ridge(u + ox + warp, v + oy - warp * 0.7, 3, 4);
+      const r2 = n.ridge(u + oy - warp * 0.5, v + ox + warp * 0.8, 5, 3);
+      const vein = sat(sstep(0.74, 0.96, r1) * 0.75 + sstep(0.8, 0.97, r2) * 0.45);
+      const cloud = n.fbm(u + ox, v + oy, 4, 3);
+      const base = 0.79 + (tint - 0.5) * 0.045 + (cloud - 0.5) * 0.05;
+      const mr = lerp(base * 1, 0.49, vein * 0.44);
+      const mg = lerp(base * 0.95, 0.45, vein * 0.46);
+      const mb = lerp(base * 0.84, 0.39, vein * 0.48);
+      setRGB(o, lerp(mr, 0.34, grout), lerp(mg, 0.32, grout), lerp(mb, 0.29, grout));
+      o.rough = lerp(0.14 + vein * 0.045 + (cloud - 0.5) * 0.035, 0.84, grout);
+      o.metal = 0;
+      o.height = bevel * 0.55 - vein * 0.04 + cloud * 0.03;
+      o.alpha = 1;
+    }
+  },
+  terrazzo_floor: {
+    surface: "tile",
+    tile: 1.2,
+    bump: 1,
+    weather: 0.7,
+    grain: 0.5,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      const tu = u * 2;
+      const tv = v * 2;
+      const ix = Math.floor(tu);
+      const iy = Math.floor(tv);
+      const fu = tu - ix;
+      const fv = tv - iy;
+      const edge = Math.min(fu, 1 - fu, fv, 1 - fv);
+      const seam = 1 - sstep(6e-3, 0.015, edge);
+      const bevel = sstep(6e-3, 0.026, edge);
+      const tileTint = (n.cell(ix, iy) - 0.5) * 0.035;
+      const matrix = n.fbm(u, v, 4, 3);
+      const fine = n.value(u, v, 80);
+      const chipDark = sstep(0.7, 0.78, n.value(u, v, 28, 28, 1.3, 4.7));
+      const chipWarm = sstep(0.72, 0.8, n.value(u, v, 40, 40, 9.1, 2.5));
+      const chipPale = sstep(0.74, 0.82, n.value(u, v, 52, 52, 3.7, 8.2));
+      const chipFine = sstep(0.76, 0.85, n.value(u, v, 96, 96, 6.4, 1.9));
+      const b0 = 0.57 + tileTint + (matrix - 0.5) * 0.06 + (fine - 0.5) * 0.03;
+      let r = b0 * 1;
+      let g = b0 * 0.96;
+      let b = b0 * 0.88;
+      r = lerp(r, 0.22, chipDark * 0.85);
+      g = lerp(g, 0.21, chipDark * 0.85);
+      b = lerp(b, 0.2, chipDark * 0.85);
+      r = lerp(r, 0.54, chipWarm * 0.75);
+      g = lerp(g, 0.44, chipWarm * 0.75);
+      b = lerp(b, 0.32, chipWarm * 0.75);
+      r = lerp(r, 0.84, chipPale * 0.8);
+      g = lerp(g, 0.81, chipPale * 0.8);
+      b = lerp(b, 0.74, chipPale * 0.8);
+      r = lerp(r, 0.26, chipFine * 0.65);
+      g = lerp(g, 0.25, chipFine * 0.65);
+      b = lerp(b, 0.23, chipFine * 0.65);
+      setRGB(o, lerp(r, 0.38, seam), lerp(g, 0.35, seam), lerp(b, 0.29, seam));
+      const chipRough = chipDark * 0.04 - chipPale * 0.05 + (fine - 0.5) * 0.06;
+      o.rough = lerp(0.28 + chipRough, 0.62, seam);
+      o.metal = seam * 0.25;
+      o.height = bevel * 0.45 + (chipDark + chipWarm + chipPale) * 0.04 + fine * 0.05;
+      o.alpha = 1;
+    }
+  },
+  shutter_metal: {
+    surface: "metal",
+    tile: 1,
+    bump: 2,
+    weather: 0.85,
+    grain: 0.6,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      const sv = v * 10;
+      const slat = Math.floor(sv);
+      const fv = sv - slat;
+      const groove = 1 - sstep(0.03, 0.13, Math.min(fv, 1 - fv));
+      const ridge = Math.sin(fv * Math.PI);
+      const rib = Math.sin(fv * Math.PI * 3) * 0.14;
+      const slatTint = (n.cell(2, slat) - 0.5) * 0.045;
+      const scuff = sstep(0.56, 0.82, n.fbm(u, v, 4, 3, 0.55, 8));
+      const fine = n.value(u, v, 64, 8);
+      const base = 0.44 + slatTint + ridge * 0.06 + rib * 0.03 + (fine - 0.5) * 0.03 - scuff * 0.07;
+      const g = lerp(base, 0.14, groove * 0.8);
+      setRGB(o, g * 0.97, g * 0.99, g * 1.03);
+      o.rough = lerp(0.42 + scuff * 0.13 + (fine - 0.5) * 0.08 - ridge * 0.03, 0.74, groove);
+      o.metal = lerp(0.73 + scuff * 0.1 - (1 - ridge) * 0.03, 0.42, groove);
+      o.height = ridge * 0.65 + rib * 0.18 - groove * 0.6 + scuff * 0.04;
+      o.alpha = 1;
+    }
+  },
+  mall_wood: {
+    surface: "wood",
+    tile: 1.2,
+    bump: 1.1,
+    weather: 0.55,
+    grain: 0.45,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      const pu = u * 6;
+      const plank = Math.floor(pu);
+      const fu = pu - plank;
+      const gap = 1 - sstep(0, 0.028, Math.min(fu, 1 - fu));
+      const tint = n.cell(plank, 3);
+      const off = tint * 3.7;
+      const warp = n.fbm(u, v, 2, 3, 0.5, 4) * 2.4;
+      const rings = Math.sin((fu * 5 + warp + off) * Math.PI * 2 + n.value(u, v, 2, 10, 0, off) * 3) * 0.5 + 0.5;
+      const fibre = n.value(u, v, 6, 160, 0, off);
+      const lacquer = n.fbm(u, v, 3, 2);
+      const base = 0.46 + (tint - 0.5) * 0.08 + (rings - 0.5) * 0.075 + (fibre - 0.5) * 0.045;
+      setRGB(o, lerp(base * 1, 0.07, gap), lerp(base * 0.63, 0.045, gap), lerp(base * 0.34, 0.025, gap));
+      o.rough = lerp(0.34 + (fibre - 0.5) * 0.06 + (lacquer - 0.5) * 0.06 - rings * 0.03, 0.74, gap);
+      o.metal = 0;
+      o.height = 0.55 - gap * 0.7 + rings * 0.09 + fibre * 0.05;
+      o.alpha = 1;
+    }
+  },
+  cinema_carpet: {
+    surface: "carpet",
+    tile: 1,
+    bump: 1.3,
+    weather: 0.75,
+    grain: 0.7,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      const gu = u * 2 % 1;
+      const gv = v * 2 % 1;
+      const dx = Math.abs(gu - 0.5);
+      const dy = Math.abs(gv - 0.5);
+      const manhattan = dx + dy;
+      const cheb = Math.max(dx, dy);
+      const outerDiamond = 1 - sstep(0.014, 0.034, Math.abs(manhattan - 0.46));
+      const innerDiamond = 1 - sstep(0.01, 0.026, Math.abs(manhattan - 0.28));
+      const centerDeco = 1 - sstep(0.01, 0.026, Math.abs(cheb - 0.13));
+      const cornerAccent = sstep(0.37, 0.42, dx) * sstep(0.37, 0.42, dy);
+      const medallion = 1 - sstep(0.26, 0.3, manhattan);
+      const motif = sat(Math.max(outerDiamond, innerDiamond * 0.85, centerDeco * 0.75, cornerAccent * 0.65));
+      const tuft = n.value(u, v, 128);
+      const weave = Math.sin(u * Math.PI * 2 * 48) * Math.sin(v * Math.PI * 2 * 48) * 0.5 + 0.5;
+      const nap = n.fbm(u, v, 3, 3);
+      const pile = 0.88 + (tuft - 0.5) * 0.18 + (weave - 0.5) * 0.08 + (nap - 0.5) * 0.12;
+      const br = lerp(0.185, 0.105, medallion) * pile;
+      const bg = lerp(0.028, 0.016, medallion) * pile;
+      const bb = lerp(0.042, 0.026, medallion) * pile;
+      setRGB(o, lerp(br, 0.48 * pile, motif), lerp(bg, 0.32 * pile, motif), lerp(bb, 0.11 * pile, motif));
+      o.rough = 0.92 + (tuft - 0.5) * 0.06 - motif * 0.03;
+      o.metal = 0;
+      o.height = tuft * 0.45 + weave * 0.25 + motif * 0.18 + nap * 0.1;
+      o.alpha = 1;
+    }
+  },
+  parking_concrete: {
+    surface: "concrete",
+    tile: 2.5,
+    bump: 1.3,
+    weather: 0.9,
+    grain: 0.85,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      const m = n.fbm(u, v, 4, 5);
+      const fine = n.value(u, v, 64);
+      const trowel = n.fbm(u, v, 6, 2, 0.5, 0.6);
+      const joint = 1 - sstep(3e-3, 0.01, Math.min(u, 1 - u, v, 1 - v));
+      const oil = sstep(0.62, 0.78, n.fbm(u, v, 3, 4, 0.55));
+      const tire = sstep(0.54, 0.76, n.fbm(u, v, 2, 3, 0.5, 0.25)) * 0.18;
+      const paintWear = 1 - sstep(0.58, 0.82, n.fbm(u, v, 8, 3)) * 0.42;
+      const yellowLine = (sstep(0.025, 0.032, v) - sstep(0.072, 0.079, v)) * paintWear;
+      const whiteLine = (sstep(0.088, 0.094, v) - sstep(0.106, 0.112, v)) * paintWear * 0.75;
+      const g = 0.36 + (m - 0.5) * 0.12 + (fine - 0.5) * 0.04 + (trowel - 0.5) * 0.04 - joint * 0.12 - tire * 0.06;
+      const oilDark = 1 - oil * 0.4;
+      let r = g * 0.96 * oilDark;
+      let gr = g * 0.98 * oilDark;
+      let b = g * 1.02 * oilDark * (1 + oil * 0.08);
+      r = lerp(r, 0.68, yellowLine);
+      gr = lerp(gr, 0.5, yellowLine);
+      b = lerp(b, 0.07, yellowLine);
+      r = lerp(r, 0.74, whiteLine);
+      gr = lerp(gr, 0.74, whiteLine);
+      b = lerp(b, 0.71, whiteLine);
+      setRGB(o, r, gr, b);
+      const baseRough = 0.58 + (fine - 0.5) * 0.08 + (m - 0.5) * 0.06 - oil * 0.32 + tire * 0.08;
+      o.rough = lerp(lerp(baseRough, 0.46, sat(yellowLine + whiteLine)), 0.9, joint);
+      o.metal = 0;
+      o.height = m * 0.45 + fine * 0.2 + trowel * 0.15 - joint * 0.7 + (yellowLine + whiteLine) * 0.05;
+      o.alpha = 1;
+    }
   }
 };
 function materialInfo(name) {
@@ -663,7 +881,13 @@ var SFX_INFO = {
   transformer_hum: { duration: 2, loop: true, variants: 1, bus: "ambience", gain: 0.35, pitchJitter: 0 },
   spark_arc: { duration: 0.8, loop: false, variants: 3, bus: "sfx", gain: 0.8, pitchJitter: 0.06 },
   room_tone: { duration: 4, loop: true, variants: 1, bus: "ambience", gain: 0.3, pitchJitter: 0 },
-  distant_groan: { duration: 3.2, loop: false, variants: 2, bus: "ambience", gain: 0.7, pitchJitter: 0.05 }
+  distant_groan: { duration: 3.2, loop: false, variants: 2, bus: "ambience", gain: 0.7, pitchJitter: 0.05 },
+  pa_chime: { duration: 1.8, loop: false, variants: 1, bus: "sfx", gain: 0.75, pitchJitter: 5e-3 },
+  mall_muzak: { duration: 8, loop: true, variants: 1, bus: "ambience", gain: 0.28, pitchJitter: 0 },
+  escalator_hum: { duration: 2, loop: true, variants: 1, bus: "ambience", gain: 0.42, pitchJitter: 0 },
+  hvac_drone: { duration: 2, loop: true, variants: 1, bus: "ambience", gain: 0.38, pitchJitter: 0 },
+  shutter_slam: { duration: 0.85, loop: false, variants: 2, bus: "sfx", gain: 0.95, pitchJitter: 0.04 },
+  ride_melody: { duration: 4, loop: true, variants: 1, bus: "ambience", gain: 0.35, pitchJitter: 0 }
 };
 var SFX_PRESETS = Object.keys(SFX_INFO);
 var FOOTSTEP_SURFACES = ["concrete", "metal", "wood", "tile", "gravel", "water"];
@@ -674,6 +898,7 @@ function footstepPresetFor(surface) {
       return "footstep_metal";
     case "wood":
     case "cardboard":
+    case "carpet":
       return "footstep_wood";
     case "tile":
     case "glass":
@@ -1102,6 +1327,264 @@ var SYNTHS = {
       for (let i = out.length - 1; i >= d; i--) out[i] += out[i - d] * 0.35;
     }
     onePoleLowpass(out, 1400, sr);
+  },
+  pa_chime(c) {
+    const { sr, out } = c;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const starts = [0.02, 0.34, 0.66, 0.98];
+    const decays = [0.64, 0.64, 0.68, 0.82];
+    for (let k = 0; k < notes.length; k++) {
+      const f = notes[k];
+      const t0 = starts[k];
+      const dec = decays[k];
+      mode(c, t0, f, dec, 0.46, 4e-3);
+      mode(c, t0, f * 1.0022, dec * 0.95, 0.14, 5e-3);
+      mode(c, t0, f * 2, dec * 0.48, 0.13, 3e-3);
+      mode(c, t0, f * 3.98, 0.13, 0.045, 1e-3);
+      noise(c, t0, 0.012, 0.07, 2200, 1.5, "bp", 5e-4, 6e-3);
+    }
+    const taps = [
+      [0.043, 0.18],
+      [0.081, 0.12],
+      [0.127, 0.08]
+    ];
+    for (const [tap, gain] of taps) {
+      const d = Math.floor(tap * sr);
+      for (let i = out.length - 1; i >= d; i--) out[i] += out[i - d] * gain;
+    }
+    onePoleLowpass(out, 4600, sr);
+  },
+  mall_muzak(c) {
+    const { sr, out } = c;
+    const chords = [
+      [130.81, 261.63, 329.63, 392, 493.88],
+      // Cmaj7
+      [110, 220, 261.63, 329.63, 392],
+      // Am7
+      [146.83, 293.66, 349.23, 440, 523.25],
+      // Dm7
+      [98, 196, 246.94, 293.66, 349.23]
+      // G7
+    ];
+    const melody = [
+      [0.02, 659.25],
+      [1.02, 783.99],
+      [1.52, 659.25],
+      [2.02, 523.25],
+      [3.02, 659.25],
+      [4.02, 698.46],
+      [5.02, 880],
+      [5.52, 698.46],
+      [6.02, 783.99],
+      [7.02, 587.33]
+    ];
+    const epTone = (t0, freq, dur, amp, tine = 0.08) => {
+      const start = Math.floor(t0 * sr);
+      const len = Math.min(out.length - start, Math.ceil(dur * sr));
+      if (len <= 0) return;
+      const att = Math.max(1, 0.022 * sr);
+      const k1 = Math.log(200) / (dur * sr);
+      const k2 = Math.log(1e3) / (Math.min(0.28, dur * 0.4) * sr);
+      for (let i = 0; i < len; i++) {
+        const lt = i / sr;
+        const env = Math.min(1, i / att) * Math.exp(-k1 * i);
+        const tineEnv = Math.min(1, i / (4e-3 * sr)) * Math.exp(-k2 * i);
+        const trem = 0.92 + 0.08 * Math.sin(TAU * 2 * lt);
+        const w = Math.sin(TAU * freq * lt) + 0.22 * Math.sin(TAU * freq * 2 * lt) * Math.exp(-k1 * 1.4 * i) + tine * Math.sin(TAU * freq * 3 * lt) * tineEnv;
+        out[start + i] += w * env * trem * amp;
+      }
+    };
+    for (let bar = 0; bar < 5; bar++) {
+      const chord = chords[bar % 4];
+      const tBar = bar * 2;
+      for (let v = 0; v < chord.length; v++) {
+        const f = chord[v];
+        const amp = v === 0 ? 0.16 : 0.11;
+        epTone(tBar + 0.02, f, 1.95, amp, v === 0 ? 0.02 : 0.07);
+        if (v > 0) epTone(tBar + 1.02, f, 0.98, amp * 0.55, 0.04);
+      }
+      const pStart = Math.floor(tBar * sr);
+      const pLen = Math.min(out.length - pStart, Math.ceil(2.05 * sr));
+      for (let i = 0; i < pLen; i++) {
+        const lt = i / sr;
+        const env = Math.sin(Math.PI * Math.min(1, lt / 2.05)) ** 1.15;
+        const pad = Math.sin(TAU * chord[1] * lt) * 0.45 + Math.sin(TAU * chord[2] * lt) * 0.35 + Math.sin(TAU * chord[3] * lt) * 0.3 + Math.sin(TAU * chord[1] * 1.003 * lt) * 0.2;
+        out[pStart + i] += pad * env * 0.075;
+      }
+    }
+    for (const [mt, mf] of melody) epTone(mt, mf, 0.92, 0.12, 0.11);
+    epTone(8.02, melody[0][1], 0.92, 0.12, 0.11);
+    const air = new Svf(sr, 950, 0.8);
+    for (let i = 0; i < out.length; i++) {
+      air.run(c.rnd() * 2 - 1);
+      out[i] += air.bp * 8e-3;
+    }
+    const d1 = Math.floor(0.055 * sr);
+    for (let i = out.length - 1; i >= d1; i--) out[i] += out[i - d1] * 0.22;
+    onePoleLowpass(out, 1550, sr);
+    dcBlock(out);
+  },
+  escalator_hum(c) {
+    const { sr, out } = c;
+    const partials = [
+      [42, 0.45],
+      [50, 0.35],
+      [84, 0.32],
+      [100, 0.55],
+      [126, 0.18],
+      [150, 0.22],
+      [200, 0.12],
+      [252, 0.08]
+    ];
+    const track = new Svf(sr, 240, 1.1);
+    const chain = new Svf(sr, 980, 1.4);
+    for (let i = 0; i < out.length; i++) {
+      const t = i / sr;
+      const wobble = 0.9 + 0.1 * Math.sin(TAU * 0.5 * t);
+      let hum = 0;
+      for (let k = 0; k < partials.length; k++) hum += Math.sin(TAU * partials[k][0] * t + k * 0.5) * partials[k][1];
+      const w = c.rnd() * 2 - 1;
+      track.run(w);
+      chain.run(w);
+      out[i] = hum * wobble * 0.24 + track.bp * 0.22 + chain.bp * 0.09;
+    }
+    for (let k = 0; k < 5; k++) {
+      const tClick = 0.12 + k * 0.5;
+      if (tClick * sr >= out.length) break;
+      click(c, tClick, 1420, 3250, 0.26, 0.016);
+      mode(c, tClick, 315, 0.07, 0.13, 5e-4);
+      mode(c, tClick, 690, 0.05, 0.09, 5e-4);
+      noise(c, tClick, 0.03, 0.14, 1850, 1.2, "bp", 4e-4, 0.02);
+    }
+    drive(out, 1.25);
+    dcBlock(out);
+  },
+  hvac_drone(c) {
+    const { sr, out } = c;
+    let brown = 0;
+    let p0 = 0;
+    let p1 = 0;
+    let p2 = 0;
+    const rumble = new Svf(sr, 175, 0.7);
+    const duct = new Svf(sr, 330, 1.35);
+    for (let i = 0; i < out.length; i++) {
+      const t = i / sr;
+      const w = c.rnd() * 2 - 1;
+      brown = brown * 0.996 + w * 0.04;
+      p0 = 0.997 * p0 + w * 0.029;
+      p1 = 0.985 * p1 + w * 0.032;
+      p2 = 0.95 * p2 + w * 0.048;
+      const pink = p0 + p1 + p2 + w * 0.018;
+      rumble.run(pink);
+      duct.run(pink);
+      const swell = 0.88 + 0.12 * Math.sin(TAU * 0.5 * t);
+      const res = Math.sin(TAU * 60 * t) * 0.11 + Math.sin(TAU * 120 * t + 0.4) * 0.075 + Math.sin(TAU * 180 * t + 1.1) * 0.025;
+      out[i] = (brown * 0.55 + rumble.lp * 0.55 + duct.bp * 0.22) * swell + res;
+    }
+    dcBlock(out);
+  },
+  shutter_slam(c) {
+    let t = 6e-3;
+    while (t < 0.335) {
+      const p = t / 0.34;
+      click(c, t, 1700 + c.rnd() * 480, 3800 + c.rnd() * 750, 0.2 + p * 0.34, 0.015);
+      mode(c, t, 250 + c.rnd() * 95, 0.045, 0.09 + p * 0.13, 4e-4);
+      t += 0.026 - p * 0.016 + c.rnd() * 3e-3;
+    }
+    noise(c, 2e-3, 0.35, 0.38, 1650, 1.1, "bp", 0.03, 0.32);
+    noise(c, 0.02, 0.33, 0.22, 3300, 1.4, "bp", 0.05, 0.28);
+    noise(c, 0, 0.36, 0.34, 160, 0.7, "lp", 0.04, 0.32);
+    const slam = 0.34;
+    weight(c, slam, 58, 1, 0.24);
+    noise(c, slam, 0.065, 0.85, 1350, 0.65, "bp", 3e-4, 0.042);
+    const sheet = [148, 236, 389, 615, 950, 1520, 2340];
+    for (let i = 0; i < sheet.length; i++) {
+      mode(c, slam + 1e-3, sheet[i] * (1 + (c.rnd() - 0.5) * 0.02), 0.42 - i * 0.04, 0.24 / Math.sqrt(i + 1));
+    }
+    const bounces = [0.405, 0.465, 0.535, 0.62, 0.7];
+    for (let i = 0; i < bounces.length; i++) {
+      const amp = 0.42 * Math.pow(0.62, i);
+      click(c, bounces[i], 1950 + c.rnd() * 450, 4200 + c.rnd() * 600, amp, 0.022);
+      mode(c, bounces[i], 480 + c.rnd() * 140, 0.09, amp * 0.26);
+      noise(c, bounces[i], 0.035, amp * 0.35, 2400, 1.3, "bp", 5e-4, 0.022);
+    }
+  },
+  ride_melody(c) {
+    const { sr, out } = c;
+    const notes = [
+      659.25,
+      783.99,
+      1046.5,
+      987.77,
+      880,
+      783.99,
+      659.25,
+      587.33,
+      523.25,
+      659.25,
+      783.99,
+      739.99,
+      783.99,
+      659.25,
+      587.33,
+      493.88
+    ];
+    const bass = [261.63, 220, 174.61, 196];
+    const detune = [
+      1.004,
+      0.995,
+      1.008,
+      0.992,
+      1.006,
+      0.997,
+      1.003,
+      0.994,
+      1.005,
+      0.993,
+      1.009,
+      0.989,
+      1.004,
+      0.996,
+      1.007,
+      0.991
+    ];
+    const pluck = (t0, freq, dur, amp, isBass = false) => {
+      const start = Math.floor(t0 * sr);
+      const len = Math.min(out.length - start, Math.ceil(dur * sr));
+      if (len <= 0) return;
+      const att = Math.max(1, 3e-3 * sr);
+      const k1 = Math.log(400) / (dur * sr);
+      const k2 = Math.log(1e3) / (Math.min(0.08, dur * 0.35) * sr);
+      let ph = 0;
+      for (let i = 0; i < len; i++) {
+        const gt = (start + i) / sr;
+        const wow = 1 + 85e-4 * Math.sin(TAU * 0.5 * gt) + 4e-3 * Math.sin(TAU * 1.25 * gt);
+        ph += TAU * freq * wow / sr;
+        const env = Math.min(1, i / att) * Math.exp(-k1 * i);
+        const pingEnv = Math.min(1, i / (1e-3 * sr)) * Math.exp(-k2 * i);
+        const s = isBass ? Math.sin(ph) + 0.25 * Math.sin(3 * ph) * 0.6 : Math.sin(ph) + 0.24 * Math.sin(2 * ph) + 0.14 * Math.sin(3 * ph) + 0.22 * Math.sin(2.76 * ph) * pingEnv + 0.1 * Math.sin(5.4 * ph) * pingEnv;
+        out[start + i] += s * env * amp;
+      }
+    };
+    for (let step = 0; step <= 16; step++) {
+      const idx = step % 16;
+      const t0 = step * 0.25 + 0.03;
+      if (t0 * sr >= out.length) break;
+      pluck(t0, notes[idx] * detune[idx], 0.44, 0.34, false);
+      if (idx % 4 === 0) pluck(t0, bass[idx / 4] * (1 + (detune[idx] - 1) * 0.7), 0.72, 0.16, true);
+    }
+    const hp = new Svf(sr, 420, 0.75);
+    const peak = new Svf(sr, 2150, 2.2);
+    const lp = new Svf(sr, 5e3, 0.75);
+    for (let i = 0; i < out.length; i++) {
+      const t = i / sr;
+      const whir = Math.sin(TAU * 100 * t) * 0.012 + (c.rnd() * 2 - 1) * 8e-3;
+      hp.run(out[i] + whir);
+      peak.run(hp.hp);
+      lp.run(hp.hp * 0.72 + peak.bp * 0.55);
+      out[i] = lp.lp;
+    }
+    dcBlock(out);
   }
 };
 function generateSfxSamples(preset, sampleRate = 48e3, variant = 0) {

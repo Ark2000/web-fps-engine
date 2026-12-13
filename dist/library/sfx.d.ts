@@ -13,7 +13,7 @@
  */
 import type { AudioEngine, ChannelBus, Vec3Like, VoiceHandle } from '../audio/AudioEngine';
 export type FootstepSurface = 'concrete' | 'metal' | 'wood' | 'tile' | 'gravel' | 'water';
-export type SfxPreset = 'footstep_concrete' | 'footstep_metal' | 'footstep_wood' | 'footstep_tile' | 'footstep_gravel' | 'footstep_water' | 'land_thud' | 'ui_interact' | 'ui_locked' | 'ui_pickup' | 'ui_flashlight' | 'ui_switch' | 'ui_keypad' | 'door_metal_open' | 'door_metal_slam' | 'door_wood_creak' | 'transformer_hum' | 'spark_arc' | 'room_tone' | 'distant_groan';
+export type SfxPreset = 'footstep_concrete' | 'footstep_metal' | 'footstep_wood' | 'footstep_tile' | 'footstep_gravel' | 'footstep_water' | 'land_thud' | 'ui_interact' | 'ui_locked' | 'ui_pickup' | 'ui_flashlight' | 'ui_switch' | 'ui_keypad' | 'door_metal_open' | 'door_metal_slam' | 'door_wood_creak' | 'transformer_hum' | 'spark_arc' | 'room_tone' | 'distant_groan' | 'pa_chime' | 'mall_muzak' | 'escalator_hum' | 'hvac_drone' | 'shutter_slam' | 'ride_melody';
 export interface SfxInfo {
     /** Nominal duration in seconds (loops: exact loop length). */
     duration: number;
@@ -35,9 +35,10 @@ export declare const FOOTSTEP_SURFACES: readonly FootstepSurface[];
 export declare function footstepPresetFor(surface: string | undefined | null): SfxPreset;
 /**
  * Pure deterministic synthesis of one preset variant. Mono, peak-normalized into [-1, 1], finite, non-silent.
- * Loops (`transformer_hum`, `room_tone`) are exactly `duration × sampleRate` samples and wrap seamlessly.
+ * Loops (`transformer_hum`, `room_tone`, `mall_muzak`, `escalator_hum`, `hvac_drone`, `ride_melody`) are
+ * exactly `duration × sampleRate` samples and wrap seamlessly.
  */
-export declare function generateSfxSamples(preset: SfxPreset, sampleRate?: number, variant?: number): Float32Array;
+export declare function generateSfxSamples(preset: SfxPreset, sampleRate?: number, variant?: number): Float32Array<ArrayBuffer>;
 export interface SfxPlayOptions {
     /** Specific variant (default: rotate without immediate repeats). */
     variant?: number;

@@ -450,14 +450,18 @@ __export(build_exports, {
 import fs3 from "node:fs";
 import path3 from "node:path";
 import { createHash as createHash2 } from "node:crypto";
-function threeWebGpuPlugin() {
+function threeWebGpuPlugin(root) {
   return {
     name: "wfe-three-webgpu",
     setup(build2) {
       build2.onResolve(
         { filter: /^three$/ },
-        (args) => build2.resolve("three/webgpu", { resolveDir: args.resolveDir, kind: args.kind })
+        (args) => build2.resolve("three/webgpu", { resolveDir: root, kind: args.kind })
       );
+      build2.onResolve({ filter: /^three\/.+$/ }, (args) => {
+        if (args.pluginData?.pinned) return null;
+        return build2.resolve(args.path, { resolveDir: root, kind: args.kind, pluginData: { pinned: true } });
+      });
     }
   };
 }
@@ -506,7 +510,7 @@ async function build(cfg, o) {
     charset: "utf8",
     define,
     logLevel: "warning",
-    plugins: [threeWebGpuPlugin(), ...cfg.esbuild?.plugins ?? []],
+    plugins: [threeWebGpuPlugin(root), ...cfg.esbuild?.plugins ?? []],
     ...cfg.esbuild ? { ...cfg.esbuild, plugins: void 0 } : {}
   });
   const js = escapeScript(main2.outputFiles[0].text);

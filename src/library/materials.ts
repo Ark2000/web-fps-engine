@@ -1,5 +1,5 @@
 /**
- * WFE material library — 12 procedural PBR materials with the engine's "analog-tactile" signature.
+ * WFE material library — 18 procedural PBR materials with the engine's "analog-tactile" signature.
  *
  * Every material shares two TSL layers on top of its procedural albedo / roughness-metalness / normal maps:
  *
@@ -43,6 +43,12 @@ export type MaterialName =
   | 'industrial_glass'
   | 'emissive_tube'
   | 'cardboard_paper'
+  | 'polished_marble'
+  | 'terrazzo_floor'
+  | 'shutter_metal'
+  | 'mall_wood'
+  | 'cinema_carpet'
+  | 'parking_concrete'
 
 /** Acoustic surface tags carried in `material.userData.surface` (see `footstepPresetFor` in `sfx.ts`). */
 export type SurfaceTag =
@@ -56,6 +62,7 @@ export type SurfaceTag =
   | 'cardboard'
   | 'gravel'
   | 'water'
+  | 'carpet'
 
 export const MATERIAL_NAMES: readonly MaterialName[] = [
   'concrete',
@@ -70,6 +77,12 @@ export const MATERIAL_NAMES: readonly MaterialName[] = [
   'industrial_glass',
   'emissive_tube',
   'cardboard_paper',
+  'polished_marble',
+  'terrazzo_floor',
+  'shutter_metal',
+  'mall_wood',
+  'cinema_carpet',
+  'parking_concrete',
 ]
 
 interface Recipe {
@@ -499,6 +512,227 @@ const RECIPES: Record<MaterialName, Recipe> = {
       o.alpha = 1
     },
   },
+  polished_marble: {
+    surface: 'tile',
+    tile: 1.6,
+    bump: 1.2,
+    weather: 0.55,
+    grain: 0.35,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      // 2×2 large-format 80 cm polished cream/ivory Asian mall marble floor tiles with crisp grout grid.
+      const tu = u * 2
+      const tv = v * 2
+      const ix = Math.floor(tu)
+      const iy = Math.floor(tv)
+      const fu = tu - ix
+      const fv = tv - iy
+      const edge = Math.min(fu, 1 - fu, fv, 1 - fv)
+      const grout = 1 - sstep(0.008, 0.018, edge)
+      const bevel = sstep(0.008, 0.032, edge)
+      const tint = n.cell(ix, iy)
+      const ox = tint * 0.67
+      const oy = n.cell(ix + 11, iy + 5) * 0.73
+      // Domain-warped marble veins, offset per cut slab across grout seams.
+      const warp = n.fbm(u + ox, v + oy, 2, 4, 0.55) * 0.22
+      const r1 = n.ridge(u + ox + warp, v + oy - warp * 0.7, 3, 4)
+      const r2 = n.ridge(u + oy - warp * 0.5, v + ox + warp * 0.8, 5, 3)
+      const vein = sat(sstep(0.74, 0.96, r1) * 0.75 + sstep(0.8, 0.97, r2) * 0.45)
+      const cloud = n.fbm(u + ox, v + oy, 4, 3)
+      const base = 0.79 + (tint - 0.5) * 0.045 + (cloud - 0.5) * 0.05
+      const mr = lerp(base * 1.0, 0.49, vein * 0.44)
+      const mg = lerp(base * 0.95, 0.45, vein * 0.46)
+      const mb = lerp(base * 0.84, 0.39, vein * 0.48)
+      setRGB(o, lerp(mr, 0.34, grout), lerp(mg, 0.32, grout), lerp(mb, 0.29, grout))
+      o.rough = lerp(0.14 + vein * 0.045 + (cloud - 0.5) * 0.035, 0.84, grout)
+      o.metal = 0
+      o.height = bevel * 0.55 - vein * 0.04 + cloud * 0.03
+      o.alpha = 1
+    },
+  },
+  terrazzo_floor: {
+    surface: 'tile',
+    tile: 1.2,
+    bump: 1.0,
+    weather: 0.7,
+    grain: 0.5,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      // 2×2 60 cm concourse terrazzo tiles with fine divider strips and speckled granite aggregate.
+      const tu = u * 2
+      const tv = v * 2
+      const ix = Math.floor(tu)
+      const iy = Math.floor(tv)
+      const fu = tu - ix
+      const fv = tv - iy
+      const edge = Math.min(fu, 1 - fu, fv, 1 - fv)
+      const seam = 1 - sstep(0.006, 0.015, edge)
+      const bevel = sstep(0.006, 0.026, edge)
+      const tileTint = (n.cell(ix, iy) - 0.5) * 0.035
+      const matrix = n.fbm(u, v, 4, 3)
+      const fine = n.value(u, v, 80)
+      const chipDark = sstep(0.7, 0.78, n.value(u, v, 28, 28, 1.3, 4.7))
+      const chipWarm = sstep(0.72, 0.8, n.value(u, v, 40, 40, 9.1, 2.5))
+      const chipPale = sstep(0.74, 0.82, n.value(u, v, 52, 52, 3.7, 8.2))
+      const chipFine = sstep(0.76, 0.85, n.value(u, v, 96, 96, 6.4, 1.9))
+      const b0 = 0.57 + tileTint + (matrix - 0.5) * 0.06 + (fine - 0.5) * 0.03
+      let r = b0 * 1.0
+      let g = b0 * 0.96
+      let b = b0 * 0.88
+      r = lerp(r, 0.22, chipDark * 0.85)
+      g = lerp(g, 0.21, chipDark * 0.85)
+      b = lerp(b, 0.2, chipDark * 0.85)
+      r = lerp(r, 0.54, chipWarm * 0.75)
+      g = lerp(g, 0.44, chipWarm * 0.75)
+      b = lerp(b, 0.32, chipWarm * 0.75)
+      r = lerp(r, 0.84, chipPale * 0.8)
+      g = lerp(g, 0.81, chipPale * 0.8)
+      b = lerp(b, 0.74, chipPale * 0.8)
+      r = lerp(r, 0.26, chipFine * 0.65)
+      g = lerp(g, 0.25, chipFine * 0.65)
+      b = lerp(b, 0.23, chipFine * 0.65)
+      setRGB(o, lerp(r, 0.38, seam), lerp(g, 0.35, seam), lerp(b, 0.29, seam))
+      const chipRough = chipDark * 0.04 - chipPale * 0.05 + (fine - 0.5) * 0.06
+      o.rough = lerp(0.28 + chipRough, 0.62, seam)
+      o.metal = seam * 0.25
+      o.height = bevel * 0.45 + (chipDark + chipWarm + chipPale) * 0.04 + fine * 0.05
+      o.alpha = 1
+    },
+  },
+  shutter_metal: {
+    surface: 'metal',
+    tile: 1.0,
+    bump: 2.0,
+    weather: 0.85,
+    grain: 0.6,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      // Corrugated roll-down steel shop shutter: 10 horizontal interlocking slats per meter.
+      const sv = v * 10
+      const slat = Math.floor(sv)
+      const fv = sv - slat
+      const groove = 1 - sstep(0.03, 0.13, Math.min(fv, 1 - fv))
+      const ridge = Math.sin(fv * Math.PI)
+      const rib = Math.sin(fv * Math.PI * 3) * 0.14
+      const slatTint = (n.cell(2, slat) - 0.5) * 0.045
+      // Subtle vertical roller-guide scuffs + fine horizontal steel grain.
+      const scuff = sstep(0.56, 0.82, n.fbm(u, v, 4, 3, 0.55, 8))
+      const fine = n.value(u, v, 64, 8)
+      const base = 0.44 + slatTint + ridge * 0.06 + rib * 0.03 + (fine - 0.5) * 0.03 - scuff * 0.07
+      const g = lerp(base, 0.14, groove * 0.8)
+      setRGB(o, g * 0.97, g * 0.99, g * 1.03)
+      o.rough = lerp(0.42 + scuff * 0.13 + (fine - 0.5) * 0.08 - ridge * 0.03, 0.74, groove)
+      o.metal = lerp(0.73 + scuff * 0.1 - (1 - ridge) * 0.03, 0.42, groove)
+      o.height = ridge * 0.65 + rib * 0.18 - groove * 0.6 + scuff * 0.04
+      o.alpha = 1
+    },
+  },
+  mall_wood: {
+    surface: 'wood',
+    tile: 1.2,
+    bump: 1.1,
+    weather: 0.55,
+    grain: 0.45,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      // Warm commercial boutique veneer paneling: 6 fine vertical 20 cm planks with lacquer sheen.
+      const pu = u * 6
+      const plank = Math.floor(pu)
+      const fu = pu - plank
+      const gap = 1 - sstep(0.0, 0.028, Math.min(fu, 1 - fu))
+      const tint = n.cell(plank, 3)
+      const off = tint * 3.7
+      const warp = n.fbm(u, v, 2, 3, 0.5, 4) * 2.4
+      const rings = Math.sin((fu * 5 + warp + off) * Math.PI * 2 + n.value(u, v, 2, 10, 0, off) * 3) * 0.5 + 0.5
+      const fibre = n.value(u, v, 6, 160, 0, off)
+      const lacquer = n.fbm(u, v, 3, 2)
+      const base = 0.46 + (tint - 0.5) * 0.08 + (rings - 0.5) * 0.075 + (fibre - 0.5) * 0.045
+      setRGB(o, lerp(base * 1.0, 0.07, gap), lerp(base * 0.63, 0.045, gap), lerp(base * 0.34, 0.025, gap))
+      o.rough = lerp(0.34 + (fibre - 0.5) * 0.06 + (lacquer - 0.5) * 0.06 - rings * 0.03, 0.74, gap)
+      o.metal = 0
+      o.height = 0.55 - gap * 0.7 + rings * 0.09 + fibre * 0.05
+      o.alpha = 1
+    },
+  },
+  cinema_carpet: {
+    surface: 'carpet',
+    tile: 1.0,
+    bump: 1.3,
+    weather: 0.75,
+    grain: 0.7,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      // Deep burgundy/oxblood patterned theater carpet with geometric Art-Deco/2008 cineplex motif.
+      const gu = (u * 2) % 1
+      const gv = (v * 2) % 1
+      const dx = Math.abs(gu - 0.5)
+      const dy = Math.abs(gv - 0.5)
+      const manhattan = dx + dy
+      const cheb = Math.max(dx, dy)
+      const outerDiamond = 1 - sstep(0.014, 0.034, Math.abs(manhattan - 0.46))
+      const innerDiamond = 1 - sstep(0.01, 0.026, Math.abs(manhattan - 0.28))
+      const centerDeco = 1 - sstep(0.01, 0.026, Math.abs(cheb - 0.13))
+      const cornerAccent = sstep(0.37, 0.42, dx) * sstep(0.37, 0.42, dy)
+      const medallion = 1 - sstep(0.26, 0.3, manhattan)
+      const motif = sat(Math.max(outerDiamond, innerDiamond * 0.85, centerDeco * 0.75, cornerAccent * 0.65))
+      const tuft = n.value(u, v, 128)
+      const weave = Math.sin(u * Math.PI * 2 * 48) * Math.sin(v * Math.PI * 2 * 48) * 0.5 + 0.5
+      const nap = n.fbm(u, v, 3, 3)
+      const pile = 0.88 + (tuft - 0.5) * 0.18 + (weave - 0.5) * 0.08 + (nap - 0.5) * 0.12
+      const br = lerp(0.185, 0.105, medallion) * pile
+      const bg = lerp(0.028, 0.016, medallion) * pile
+      const bb = lerp(0.042, 0.026, medallion) * pile
+      setRGB(o, lerp(br, 0.48 * pile, motif), lerp(bg, 0.32 * pile, motif), lerp(bb, 0.11 * pile, motif))
+      o.rough = 0.92 + (tuft - 0.5) * 0.06 - motif * 0.03
+      o.metal = 0
+      o.height = tuft * 0.45 + weave * 0.25 + motif * 0.18 + nap * 0.1
+      o.alpha = 1
+    },
+  },
+  parking_concrete: {
+    surface: 'concrete',
+    tile: 2.5,
+    bump: 1.3,
+    weather: 0.9,
+    grain: 0.85,
+    roughness: 1,
+    metalness: 1,
+    pixel(u, v, n, o) {
+      // Sealed underground garage concrete with epoxy sheen, yellow/white safety lane edge hint & oil stains.
+      const m = n.fbm(u, v, 4, 5)
+      const fine = n.value(u, v, 64)
+      const trowel = n.fbm(u, v, 6, 2, 0.5, 0.6)
+      const joint = 1 - sstep(0.003, 0.01, Math.min(u, 1 - u, v, 1 - v))
+      const oil = sstep(0.62, 0.78, n.fbm(u, v, 3, 4, 0.55))
+      const tire = sstep(0.54, 0.76, n.fbm(u, v, 2, 3, 0.5, 0.25)) * 0.18
+      // Weathered yellow/white safety lane edge hint along one border of the concrete bay.
+      const paintWear = 1 - sstep(0.58, 0.82, n.fbm(u, v, 8, 3)) * 0.42
+      const yellowLine = (sstep(0.025, 0.032, v) - sstep(0.072, 0.079, v)) * paintWear
+      const whiteLine = (sstep(0.088, 0.094, v) - sstep(0.106, 0.112, v)) * paintWear * 0.75
+      const g = 0.36 + (m - 0.5) * 0.12 + (fine - 0.5) * 0.04 + (trowel - 0.5) * 0.04 - joint * 0.12 - tire * 0.06
+      const oilDark = 1 - oil * 0.4
+      let r = g * 0.96 * oilDark
+      let gr = g * 0.98 * oilDark
+      let b = g * 1.02 * oilDark * (1 + oil * 0.08)
+      r = lerp(r, 0.68, yellowLine)
+      gr = lerp(gr, 0.5, yellowLine)
+      b = lerp(b, 0.07, yellowLine)
+      r = lerp(r, 0.74, whiteLine)
+      gr = lerp(gr, 0.74, whiteLine)
+      b = lerp(b, 0.71, whiteLine)
+      setRGB(o, r, gr, b)
+      const baseRough = 0.58 + (fine - 0.5) * 0.08 + (m - 0.5) * 0.06 - oil * 0.32 + tire * 0.08
+      o.rough = lerp(lerp(baseRough, 0.46, sat(yellowLine + whiteLine)), 0.9, joint)
+      o.metal = 0
+      o.height = m * 0.45 + fine * 0.2 + trowel * 0.15 - joint * 0.7 + (yellowLine + whiteLine) * 0.05
+      o.alpha = 1
+    },
+  },
 }
 
 /** Recipe metadata for a material (surface tag, tile size, weathering susceptibility). */
@@ -737,7 +971,7 @@ interface TexSet {
 }
 
 /**
- * Build the 12 WFE procedural PBR materials. Deterministic for a given `seed`.
+ * Build the 18 WFE procedural PBR materials. Deterministic for a given `seed`.
  * Works in browsers (canvas upload) and headless Node (`DataTexture`).
  */
 export function createMaterialLibrary(seed = 1337, o: MaterialLibraryOptions = {}): MaterialLibrary {

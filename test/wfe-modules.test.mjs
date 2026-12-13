@@ -304,7 +304,7 @@ test('InteractionSystem: hover, missing-item denial, hold-to-use and OnUse outpu
 
 // ================================================================================================= library
 
-test('materials: 12 TSL PBR materials with surfaces, signature nodes and DataTexture fallback', () => {
+test('materials: 18 TSL PBR materials with surfaces, signature nodes and DataTexture fallback', () => {
   assert.equal(typeof globalThis.document, 'undefined', 'headless')
   const lib = W.createMaterialLibrary(42, { size: 32 })
   const expected = [
@@ -320,6 +320,12 @@ test('materials: 12 TSL PBR materials with surfaces, signature nodes and DataTex
     'industrial_glass',
     'emissive_tube',
     'cardboard_paper',
+    'polished_marble',
+    'terrazzo_floor',
+    'shutter_metal',
+    'mall_wood',
+    'cinema_carpet',
+    'parking_concrete',
   ]
   assert.deepEqual([...lib.names], expected)
   for (const name of expected) {
@@ -374,7 +380,7 @@ test('materials: procedural pixels are deterministic, seeded, tileable-sized and
 
 test('sfx: every preset & variant is finite, bounded [-1,1], non-silent and deterministic', () => {
   const sr = 22050
-  assert.equal(W.SFX_PRESETS.length, 20)
+  assert.equal(W.SFX_PRESETS.length, 26)
   for (const p of W.SFX_PRESETS) {
     const info = W.SFX_INFO[p]
     for (let v = 0; v < info.variants; v++) {

@@ -7,6 +7,15 @@ export interface BloomConfig {
     radius?: number;
     threshold?: number;
     smoothWidth?: number;
+    /**
+     * `'fast'` (default): quarter-res Dual-Kawase TSL bloom (3..6 passes matching `tier.bloomLevels`).
+     * `'cinema'`: Three.js 5-mip separable Gaussian bloom (12 passes).
+     */
+    mode?: 'fast' | 'cinema';
+    /** Override mip level count in `'fast'` mode (1..4). Defaults to `tier.bloomLevels`. */
+    levels?: number;
+    /** Override starting resolution scale in `'fast'` mode (default 0.25). */
+    resolutionScale?: number;
 }
 export interface AOConfig {
     radius?: number;

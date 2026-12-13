@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu'
 import { pass, uniform, screenUV, vec2, vec3, vec4, float, clamp } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
+import { fastBloom } from './FastBloomNode'
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
 import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js'
 import type { Engine, System } from '../core/Engine'
@@ -13,6 +14,15 @@ export interface BloomConfig {
   radius?: number
   threshold?: number
   smoothWidth?: number
+  /**
+   * `'fast'` (default): quarter-res Dual-Kawase TSL bloom (3..6 passes matching `tier.bloomLevels`).
+   * `'cinema'`: Three.js 5-mip separable Gaussian bloom (12 passes).
+   */
+  mode?: 'fast' | 'cinema'
+  /** Override mip level count in `'fast'` mode (1..4). Defaults to `tier.bloomLevels`. */
+  levels?: number
+  /** Override starting resolution scale in `'fast'` mode (default 0.25). */
+  resolutionScale?: number
 }
 
 export interface AOConfig {
@@ -189,9 +199,21 @@ export class RenderPipeline implements System {
       const strength = cfg.strength ?? 0.35
       const radius = cfg.radius ?? 0.45
       const threshold = cfg.threshold ?? 0.9
-      this.bloomNode = bloom(sceneColor, 1.0, radius, threshold)
-      if (cfg.smoothWidth !== undefined && this.bloomNode.smoothWidth) {
-        this.bloomNode.smoothWidth.value = cfg.smoothWidth
+      const useCinema = cfg.mode === 'cinema' || (cfg.mode === undefined && tier.bloomLevels >= 4)
+      if (useCinema) {
+        this.bloomNode = bloom(sceneColor, 1.0, radius, threshold)
+        if (cfg.smoothWidth !== undefined && this.bloomNode.smoothWidth) {
+          this.bloomNode.smoothWidth.value = cfg.smoothWidth
+        }
+      } else {
+        this.bloomNode = fastBloom(sceneColor, {
+          strength: 1.0,
+          radius,
+          threshold,
+          smoothWidth: cfg.smoothWidth ?? 0.15,
+          levels: cfg.levels ?? tier.bloomLevels,
+          resolutionScale: cfg.resolutionScale ?? 0.25,
+        })
       }
       this.uniforms.bloomStrength.value = strength
       bloomOut = this.bloomNode

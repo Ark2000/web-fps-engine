@@ -1,5 +1,5 @@
 /**
- * WFE material library — 12 procedural PBR materials with the engine's "analog-tactile" signature.
+ * WFE material library — 18 procedural PBR materials with the engine's "analog-tactile" signature.
  *
  * Every material shares two TSL layers on top of its procedural albedo / roughness-metalness / normal maps:
  *
@@ -16,9 +16,9 @@
  * `tileMeters` and is repeated accordingly through `texture.repeat`.
  */
 import * as THREE from 'three/webgpu';
-export type MaterialName = 'concrete' | 'concrete_grime' | 'plaster_aged' | 'ceramic_tile' | 'rusted_steel' | 'brushed_metal' | 'hazard_stripe' | 'aged_wood' | 'asphalt_wet' | 'industrial_glass' | 'emissive_tube' | 'cardboard_paper';
+export type MaterialName = 'concrete' | 'concrete_grime' | 'plaster_aged' | 'ceramic_tile' | 'rusted_steel' | 'brushed_metal' | 'hazard_stripe' | 'aged_wood' | 'asphalt_wet' | 'industrial_glass' | 'emissive_tube' | 'cardboard_paper' | 'polished_marble' | 'terrazzo_floor' | 'shutter_metal' | 'mall_wood' | 'cinema_carpet' | 'parking_concrete';
 /** Acoustic surface tags carried in `material.userData.surface` (see `footstepPresetFor` in `sfx.ts`). */
-export type SurfaceTag = 'concrete' | 'plaster' | 'tile' | 'metal' | 'wood' | 'asphalt' | 'glass' | 'cardboard' | 'gravel' | 'water';
+export type SurfaceTag = 'concrete' | 'plaster' | 'tile' | 'metal' | 'wood' | 'asphalt' | 'glass' | 'cardboard' | 'gravel' | 'water' | 'carpet';
 export declare const MATERIAL_NAMES: readonly MaterialName[];
 export interface PixelOut {
     r: number;
@@ -109,7 +109,7 @@ export interface MaterialLibrary {
     dispose(): void;
 }
 /**
- * Build the 12 WFE procedural PBR materials. Deterministic for a given `seed`.
+ * Build the 18 WFE procedural PBR materials. Deterministic for a given `seed`.
  * Works in browsers (canvas upload) and headless Node (`DataTexture`).
  */
 export declare function createMaterialLibrary(seed?: number, o?: MaterialLibraryOptions): MaterialLibrary;

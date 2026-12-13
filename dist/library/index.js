@@ -20,7 +20,7 @@ import {
   generateSfxSamples,
   materialInfo,
   meterUVs
-} from "../chunk-I744QM4C.js";
+} from "../chunk-IQKREZG7.js";
 import "../chunk-JPLYGOQS.js";
 import "../chunk-MMOCR2NI.js";
 export {

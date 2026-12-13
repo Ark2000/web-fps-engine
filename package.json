@@ -1,6 +1,6 @@
 {
   "name": "web-fps-engine",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "WebGPU-first first-person puzzle & exploration game engine with TSL shaders, scene/lighting/motion/item subsystems, and procedural resource libraries",
   "type": "module",
   "sideEffects": false,

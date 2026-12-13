@@ -1,6 +1,9 @@
 import {
-  EntityBus
-} from "../chunk-NNZ6CDVB.js";
+  EntityBus,
+  Escalator,
+  ObservationWatcher,
+  SeamlessLoopSystem
+} from "../chunk-NBOI5ZT2.js";
 import {
   SceneBuilder,
   applyWorldUVs,
@@ -9,7 +12,10 @@ import {
 import "../chunk-MMOCR2NI.js";
 export {
   EntityBus,
+  Escalator,
+  ObservationWatcher,
   SceneBuilder,
+  SeamlessLoopSystem,
   applyWorldUVs,
   createBrushGeometry
 };

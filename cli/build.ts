@@ -40,14 +40,18 @@ import {
 
 const DEFAULT_TARGET = ['chrome113', 'safari17', 'firefox121']
 
-/** Redirect bare `'three'` imports to `'three/webgpu'` so addons (e.g. GLTFLoader) share one module instance. */
-function threeWebGpuPlugin(): import('esbuild').Plugin {
+/** Redirect `'three'` -> `'three/webgpu'` and pin all `three/*` imports to the game root so symlinked engines share one Three.js instance. */
+function threeWebGpuPlugin(root: string): import('esbuild').Plugin {
   return {
     name: 'wfe-three-webgpu',
     setup(build) {
       build.onResolve({ filter: /^three$/ }, (args) =>
-        build.resolve('three/webgpu', { resolveDir: args.resolveDir, kind: args.kind }),
+        build.resolve('three/webgpu', { resolveDir: root, kind: args.kind }),
       )
+      build.onResolve({ filter: /^three\/.+$/ }, (args) => {
+        if (args.pluginData?.pinned) return null
+        return build.resolve(args.path, { resolveDir: root, kind: args.kind, pluginData: { pinned: true } })
+      })
     },
   }
 }
@@ -124,7 +128,7 @@ export async function build(cfg: WfeConfig, o: { test: boolean; fast: boolean; o
     charset: 'utf8',
     define,
     logLevel: 'warning',
-    plugins: [threeWebGpuPlugin(), ...((cfg.esbuild?.plugins as import('esbuild').Plugin[] | undefined) ?? [])],
+    plugins: [threeWebGpuPlugin(root), ...((cfg.esbuild?.plugins as import('esbuild').Plugin[] | undefined) ?? [])],
     ...(cfg.esbuild ? { ...cfg.esbuild, plugins: undefined } : {}),
   })
   const js = escapeScript(main.outputFiles[0].text)
