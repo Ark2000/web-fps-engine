@@ -51,7 +51,7 @@ export async function runContextLoss(a: Args): Promise<ContextLossResult> {
     const audioBefore = (await raw(page)).audio
 
     const contexts = await page.evaluate(() => (window as unknown as W).__wfeBench.lose())
-    if (!contexts) throw new CliError('no WebGL context with WEBGL_lose_context found')
+    if (!contexts) throw new CliError('no GPU context/device found for contextloss test')
     await sleep(loseMs)
     const midFrames = await page.evaluate(() => (window as unknown as W).__wfeBench.drawFrames)
     await page.evaluate(() => (window as unknown as W).__wfeBench.restore())
@@ -78,8 +78,8 @@ export async function runContextLoss(a: Args): Promise<ContextLossResult> {
       fs.writeFileSync(path.join(shots, 'contextloss-after.png'), after)
     }
     const failures: string[] = []
-    if (r.lost < 1) failures.push('webglcontextlost never fired')
-    if (r.restored < 1) failures.push('webglcontextrestored never fired')
+    if (r.lost < 1) failures.push('device/context lost never fired')
+    if (r.restored < 1) failures.push('device/context restored never fired')
     if (reloaded) failures.push('page reloaded instead of recovering')
     if (resumeMs === null) failures.push('render loop did not resume')
     else if (resumeMs > maxResume) failures.push(`resume took ${resumeMs} ms > ${maxResume} ms`)

@@ -4,7 +4,7 @@ import {
 } from "../../chunk-MMOCR2NI.js";
 
 // src/plugins/physics/PhysicsWorld.ts
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 var V = THREE.Vector3;
 var G = 9.8;
 var tmp = new V();

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import type { InstanceHandle, InstancePool } from '../../render/InstancePool';
 import { SpatialWorld } from '../../world/SpatialWorld';
 export declare function boxPoints(w: number, h: number, d: number): THREE.Vector3[];

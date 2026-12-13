@@ -38,7 +38,19 @@ import {
   warn,
 } from './util'
 
-const DEFAULT_TARGET = ['chrome104', 'safari16', 'firefox112']
+const DEFAULT_TARGET = ['chrome113', 'safari17', 'firefox121']
+
+/** Redirect bare `'three'` imports to `'three/webgpu'` so addons (e.g. GLTFLoader) share one module instance. */
+function threeWebGpuPlugin(): import('esbuild').Plugin {
+  return {
+    name: 'wfe-three-webgpu',
+    setup(build) {
+      build.onResolve({ filter: /^three$/ }, (args) =>
+        build.resolve('three/webgpu', { resolveDir: args.resolveDir, kind: args.kind }),
+      )
+    },
+  }
+}
 
 interface AssetItem {
   id: string
@@ -112,7 +124,8 @@ export async function build(cfg: WfeConfig, o: { test: boolean; fast: boolean; o
     charset: 'utf8',
     define,
     logLevel: 'warning',
-    ...(cfg.esbuild ?? {}),
+    plugins: [threeWebGpuPlugin(), ...((cfg.esbuild?.plugins as import('esbuild').Plugin[] | undefined) ?? [])],
+    ...(cfg.esbuild ? { ...cfg.esbuild, plugins: undefined } : {}),
   })
   const js = escapeScript(main.outputFiles[0].text)
 

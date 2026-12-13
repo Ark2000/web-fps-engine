@@ -1,9 +1,13 @@
-import * as THREE from 'three'
+import * as THREE from 'three/webgpu'
 
+export type RenderBackend = 'webgpu' | 'webgl2'
 export type HdrFormat = 'R11F_G11F_B10F' | 'RGBA16F' | 'RGBA8'
 
 export interface Caps {
+  backend: RenderBackend
+  webgpu: boolean
   webgl2: boolean
+  compute: boolean
   hdrFormat: HdrFormat
   maxSamples: number
   parallelCompile: boolean
@@ -18,57 +22,77 @@ export interface Caps {
   rendererName: string
 }
 
-function testRenderableFormat(
-  gl: WebGL2RenderingContext,
-  internalFormat: number,
-  format: number,
-  type: number,
-): boolean {
-  const tex = gl.createTexture()
-  const fbo = gl.createFramebuffer()
-  if (!tex || !fbo) return false
-  const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING)
-  const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D)
-  try {
-    gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, 4, 4, 0, format, type, null)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
-    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
-    return ok && gl.getError() === gl.NO_ERROR
-  } catch {
-    return false
-  } finally {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo)
-    gl.bindTexture(gl.TEXTURE_2D, prevTex)
-    gl.deleteFramebuffer(fbo)
-    gl.deleteTexture(tex)
-  }
+interface GpuDeviceLike {
+  limits?: { maxTextureDimension2D?: number }
+  features?: { has(name: string): boolean }
+  adapterInfo?: { vendor?: string; architecture?: string; description?: string; device?: string }
 }
 
-export function probeCaps(renderer: THREE.WebGLRenderer): Caps {
-  const gl = renderer.getContext()
-  const webgl2 = renderer.capabilities.isWebGL2
-  let hdrFormat: HdrFormat = 'RGBA8'
+interface GpuAdapterLike {
+  info?: { vendor?: string; architecture?: string; description?: string; device?: string }
+}
 
-  if (webgl2) {
-    const gl2 = gl as WebGL2RenderingContext
-    // Request float/half-float color buffer extensions before probing FBO completeness.
-    const hasFloat = !!gl2.getExtension('EXT_color_buffer_float')
-    const hasHalfFloat = hasFloat || !!gl2.getExtension('EXT_color_buffer_half_float')
-    if (hasFloat && testRenderableFormat(gl2, gl2.R11F_G11F_B10F, gl2.RGB, gl2.HALF_FLOAT)) {
+interface BackendLike {
+  isWebGPUBackend?: boolean
+  isWebGLBackend?: boolean
+  device?: GpuDeviceLike
+  adapter?: GpuAdapterLike
+  gl?: WebGL2RenderingContext
+}
+
+export function probeCaps(renderer: THREE.WebGPURenderer): Caps {
+  const backendObj = (renderer as unknown as { backend?: BackendLike }).backend
+  const isWebGPU = !!backendObj?.isWebGPUBackend
+  const backend: RenderBackend = isWebGPU ? 'webgpu' : 'webgl2'
+
+  let rendererName = ''
+  let hdrFormat: HdrFormat = isWebGPU ? 'RGBA16F' : 'RGBA8'
+  let maxSamples = 4
+  let maxTexture = 4096
+  let parallelCompile = isWebGPU
+  let multiDraw = isWebGPU
+  let timerQuery = false
+
+  if (isWebGPU) {
+    const adapter = backendObj?.adapter
+    const device = backendObj?.device
+    const info =
+      device?.adapterInfo ??
+      (adapter as unknown as { info?: { vendor?: string; architecture?: string; description?: string; device?: string } })?.info
+    if (info) {
+      rendererName = [info.vendor, info.architecture, info.description || info.device].filter(Boolean).join(' ')
+    }
+    if (device?.limits?.maxTextureDimension2D) {
+      maxTexture = device.limits.maxTextureDimension2D
+    }
+    if (device?.features?.has('timestamp-query')) {
+      timerQuery = true
+    }
+    if (device?.features?.has('rg11b10ufloat-renderable')) {
       hdrFormat = 'R11F_G11F_B10F'
-    } else if (hasHalfFloat && testRenderableFormat(gl2, gl2.RGBA16F, gl2.RGBA, gl2.HALF_FLOAT)) {
+    } else {
       hdrFormat = 'RGBA16F'
+    }
+    maxSamples = 4
+  } else {
+    const gl = backendObj?.gl
+    if (gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info')
+      rendererName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : ''
+      const hasFloat = !!gl.getExtension('EXT_color_buffer_float')
+      const hasHalfFloat = hasFloat || !!gl.getExtension('EXT_color_buffer_half_float')
+      hdrFormat = hasHalfFloat ? 'RGBA16F' : 'RGBA8'
+      maxSamples = Number(gl.getParameter(gl.MAX_SAMPLES)) || 0
+      maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 4096
+      parallelCompile = !!gl.getExtension('KHR_parallel_shader_compile')
+      multiDraw = !!gl.getExtension('WEBGL_multi_draw')
+      timerQuery = !!gl.getExtension('EXT_disjoint_timer_query_webgl2')
     }
   }
 
-  const dbg = gl.getExtension('WEBGL_debug_renderer_info')
-  const rendererName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : ''
   const software = /swiftshader|llvmpipe|software|basic render/i.test(rendererName)
-  const integrated = !software && /intel|uhd|iris|radeon\(tm\) graphics|apple gpu|adreno|mali/i.test(rendererName)
+  const integrated =
+    !software && /intel|xe-lpg|uhd|iris|radeon\(tm\) graphics|apple gpu|adreno|mali/i.test(rendererName)
 
   const touch =
     typeof matchMedia === 'function' &&
@@ -80,18 +104,21 @@ export function probeCaps(renderer: THREE.WebGLRenderer): Caps {
   const memoryGB = nav?.deviceMemory || 8
 
   return {
-    webgl2,
+    backend,
+    webgpu: isWebGPU,
+    webgl2: !isWebGPU,
+    compute: isWebGPU,
     hdrFormat,
-    maxSamples: renderer.capabilities.maxSamples || 0,
-    parallelCompile: !!gl.getExtension('KHR_parallel_shader_compile'),
-    multiDraw: !!gl.getExtension('WEBGL_multi_draw'),
-    timerQuery: !!gl.getExtension('EXT_disjoint_timer_query_webgl2'),
+    maxSamples,
+    parallelCompile,
+    multiDraw,
+    timerQuery,
     software,
     integrated,
     touch,
     cores,
     memoryGB,
-    maxTexture: renderer.capabilities.maxTextureSize || 4096,
+    maxTexture,
     rendererName,
   }
 }

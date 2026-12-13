@@ -8,7 +8,7 @@
  * - Audio keeps the compressed Blob; PCM is decoded on demand and evicted LRU over `pcmBudgetMB`.
  * - Procedural bakes go through `BakeHost` (worker pool + IndexedDB cache).
  */
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Payload, type PayloadOptions } from './payload';
 import { BakeHost, type BakeHostOptions } from './BakeHost';

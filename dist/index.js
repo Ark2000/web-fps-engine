@@ -1,4 +1,62 @@
 import {
+  EntityBus
+} from "./chunk-NNZ6CDVB.js";
+import {
+  Atmosphere,
+  FlashlightRig,
+  LIGHTSTYLE_PRESETS,
+  LightRig,
+  LightStyle,
+  createFlashlightCookie,
+  createSkyDome,
+  lightStyleLetter,
+  parseLightStyle,
+  resolveLightStyle,
+  sampleLightStyle
+} from "./chunk-3VUG7EHI.js";
+import {
+  CameraRig,
+  SequencePlayer,
+  Spring,
+  ViewModel,
+  applyEase,
+  catmullRom,
+  noise1
+} from "./chunk-A5I2CSAL.js";
+import {
+  CarryController,
+  InteractionSystem,
+  Inventory
+} from "./chunk-XUXS4YSL.js";
+import {
+  FOOTSTEP_SURFACES,
+  MATERIAL_NAMES,
+  PROP_KINDS,
+  PrefabKit,
+  SFX_INFO,
+  SFX_PRESETS,
+  SoundLibrary,
+  TileNoise,
+  applyWfeSignature,
+  createDoor,
+  createLightFixture,
+  createMaterialLibrary,
+  createProp,
+  createSwitch,
+  createWeatheringUniforms,
+  cylinderGeometry,
+  footstepPresetFor,
+  generateMaterialPixels,
+  generateSfxSamples,
+  materialInfo,
+  meterUVs
+} from "./chunk-I744QM4C.js";
+import {
+  SceneBuilder,
+  applyWorldUVs,
+  createBrushGeometry
+} from "./chunk-JPLYGOQS.js";
+import {
   HALF_PI,
   MASK_ALL,
   MASK_DOOR,
@@ -18,68 +76,76 @@ import {
 } from "./chunk-MMOCR2NI.js";
 
 // src/core/Engine.ts
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 
 // src/core/Caps.ts
-function testRenderableFormat(gl, internalFormat, format, type) {
-  const tex = gl.createTexture();
-  const fbo = gl.createFramebuffer();
-  if (!tex || !fbo) return false;
-  const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);
-  const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
-  try {
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, 4, 4, 0, format, type, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    return ok && gl.getError() === gl.NO_ERROR;
-  } catch {
-    return false;
-  } finally {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
-    gl.bindTexture(gl.TEXTURE_2D, prevTex);
-    gl.deleteFramebuffer(fbo);
-    gl.deleteTexture(tex);
-  }
-}
 function probeCaps(renderer) {
-  const gl = renderer.getContext();
-  const webgl2 = renderer.capabilities.isWebGL2;
-  let hdrFormat = "RGBA8";
-  if (webgl2) {
-    const gl2 = gl;
-    const hasFloat = !!gl2.getExtension("EXT_color_buffer_float");
-    const hasHalfFloat = hasFloat || !!gl2.getExtension("EXT_color_buffer_half_float");
-    if (hasFloat && testRenderableFormat(gl2, gl2.R11F_G11F_B10F, gl2.RGB, gl2.HALF_FLOAT)) {
+  const backendObj = renderer.backend;
+  const isWebGPU = !!backendObj?.isWebGPUBackend;
+  const backend = isWebGPU ? "webgpu" : "webgl2";
+  let rendererName = "";
+  let hdrFormat = isWebGPU ? "RGBA16F" : "RGBA8";
+  let maxSamples = 4;
+  let maxTexture = 4096;
+  let parallelCompile = isWebGPU;
+  let multiDraw = isWebGPU;
+  let timerQuery = false;
+  if (isWebGPU) {
+    const adapter = backendObj?.adapter;
+    const device = backendObj?.device;
+    const info = device?.adapterInfo ?? adapter?.info;
+    if (info) {
+      rendererName = [info.vendor, info.architecture, info.description || info.device].filter(Boolean).join(" ");
+    }
+    if (device?.limits?.maxTextureDimension2D) {
+      maxTexture = device.limits.maxTextureDimension2D;
+    }
+    if (device?.features?.has("timestamp-query")) {
+      timerQuery = true;
+    }
+    if (device?.features?.has("rg11b10ufloat-renderable")) {
       hdrFormat = "R11F_G11F_B10F";
-    } else if (hasHalfFloat && testRenderableFormat(gl2, gl2.RGBA16F, gl2.RGBA, gl2.HALF_FLOAT)) {
+    } else {
       hdrFormat = "RGBA16F";
     }
+    maxSamples = 4;
+  } else {
+    const gl = backendObj?.gl;
+    if (gl) {
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      rendererName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : "";
+      const hasFloat = !!gl.getExtension("EXT_color_buffer_float");
+      const hasHalfFloat = hasFloat || !!gl.getExtension("EXT_color_buffer_half_float");
+      hdrFormat = hasHalfFloat ? "RGBA16F" : "RGBA8";
+      maxSamples = Number(gl.getParameter(gl.MAX_SAMPLES)) || 0;
+      maxTexture = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 4096;
+      parallelCompile = !!gl.getExtension("KHR_parallel_shader_compile");
+      multiDraw = !!gl.getExtension("WEBGL_multi_draw");
+      timerQuery = !!gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    }
   }
-  const dbg = gl.getExtension("WEBGL_debug_renderer_info");
-  const rendererName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : "";
   const software = /swiftshader|llvmpipe|software|basic render/i.test(rendererName);
-  const integrated = !software && /intel|uhd|iris|radeon\(tm\) graphics|apple gpu|adreno|mali/i.test(rendererName);
+  const integrated = !software && /intel|xe-lpg|uhd|iris|radeon\(tm\) graphics|apple gpu|adreno|mali/i.test(rendererName);
   const touch = typeof matchMedia === "function" && (matchMedia("(pointer: coarse)").matches || typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
   const nav = typeof navigator !== "undefined" ? navigator : void 0;
   const cores = nav?.hardwareConcurrency || 4;
   const memoryGB = nav?.deviceMemory || 8;
   return {
-    webgl2,
+    backend,
+    webgpu: isWebGPU,
+    webgl2: !isWebGPU,
+    compute: isWebGPU,
     hdrFormat,
-    maxSamples: renderer.capabilities.maxSamples || 0,
-    parallelCompile: !!gl.getExtension("KHR_parallel_shader_compile"),
-    multiDraw: !!gl.getExtension("WEBGL_multi_draw"),
-    timerQuery: !!gl.getExtension("EXT_disjoint_timer_query_webgl2"),
+    maxSamples,
+    parallelCompile,
+    multiDraw,
+    timerQuery,
     software,
     integrated,
     touch,
     cores,
     memoryGB,
-    maxTexture: renderer.capabilities.maxTextureSize || 4096,
+    maxTexture,
     rendererName
   };
 }
@@ -228,8 +294,8 @@ var ContextGuard = class {
     this.canvas = canvas;
     this.onLostInternal = onLostInternal;
     this.onRestoredInternal = onRestoredInternal;
-    canvas.addEventListener("webglcontextlost", this.handleLost, false);
-    canvas.addEventListener("webglcontextrestored", this.handleRestored, false);
+    canvas.addEventListener("webglcontextlost", this.handleWebGLLost, false);
+    canvas.addEventListener("webglcontextrestored", this.handleWebGLRestored, false);
   }
   get isLost() {
     return this.lost;
@@ -238,25 +304,36 @@ var ContextGuard = class {
     this.handlers.add(h);
     return () => this.handlers.delete(h);
   }
-  handleLost = (e) => {
-    e.preventDefault();
+  /** Programmatically signal a device/context loss (used by WebGPU `renderer.onDeviceLost` and QA). */
+  notifyLost(info) {
     if (this.lost) return;
     this.lost = true;
-    this.onLostInternal();
+    this.onLostInternal(info);
     for (const h of this.handlers) {
       try {
-        h.lost?.();
+        h.lost?.(info);
       } catch (err) {
         console.error("[wfe] context lost handler error", err);
       }
     }
+  }
+  /** Programmatically trigger recovery flow (after WebGPU re-init or WebGL restore). */
+  notifyRestored() {
+    return this.restoreFlow();
+  }
+  handleWebGLLost = (e) => {
+    e.preventDefault();
+    this.notifyLost({ api: "WebGL2", reason: "context-lost", message: "webglcontextlost" });
   };
-  handleRestored = () => {
+  handleWebGLRestored = () => {
     void this.restoreFlow();
   };
   async restoreFlow() {
     if (!this.lost) return;
-    await new Promise((r) => requestAnimationFrame(() => r()));
+    await new Promise((r) => {
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => r());
+      else setTimeout(r, 16);
+    });
     this.lost = false;
     try {
       await this.onRestoredInternal();
@@ -268,8 +345,8 @@ var ContextGuard = class {
     }
   }
   dispose() {
-    this.canvas.removeEventListener("webglcontextlost", this.handleLost);
-    this.canvas.removeEventListener("webglcontextrestored", this.handleRestored);
+    this.canvas.removeEventListener("webglcontextlost", this.handleWebGLLost);
+    this.canvas.removeEventListener("webglcontextrestored", this.handleWebGLRestored);
     this.handlers.clear();
   }
 };
@@ -321,14 +398,14 @@ var Loop = class {
     if (this.fixedStep > 0) {
       this.acc += dt;
       const maxSub = 5;
-      let sub = 0;
-      while (this.acc >= this.fixedStep && sub < maxSub) {
+      let sub2 = 0;
+      while (this.acc >= this.fixedStep && sub2 < maxSub) {
         this.elapsed += this.fixedStep;
         this.onFrame(this.fixedStep, this.elapsed, rawMs);
         this.acc -= this.fixedStep;
-        sub++;
+        sub2++;
       }
-      if (sub === maxSub) this.acc = 0;
+      if (sub2 === maxSub) this.acc = 0;
     } else {
       this.elapsed += dt;
       this.onFrame(dt, this.elapsed, rawMs);
@@ -344,6 +421,7 @@ var Engine = class _Engine {
   canvas;
   renderer;
   caps;
+  backend;
   tiers;
   stats = new Stats(600);
   marks = /* @__PURE__ */ new Map();
@@ -359,6 +437,7 @@ var Engine = class _Engine {
     this.canvas = canvas;
     this.renderer = renderer;
     this.caps = caps;
+    this.backend = caps.backend;
     this.tiers = tiers;
     this._tier = initialTier;
     this.pauseOnHidden = opts.pauseOnHidden ?? true;
@@ -379,6 +458,9 @@ var Engine = class _Engine {
         this.resume("context-lost");
       }
     );
+    renderer.onDeviceLost = (info) => {
+      this.contextGuard.notifyLost(info);
+    };
     if (typeof window !== "undefined") {
       window.addEventListener("resize", this.handleResize);
     }
@@ -387,15 +469,16 @@ var Engine = class _Engine {
     }
   }
   static async create(opts) {
-    const renderer = new THREE.WebGLRenderer({
+    const renderer = new THREE.WebGPURenderer({
       canvas: opts.canvas,
       alpha: false,
       antialias: opts.antialias ?? false,
-      stencil: false,
-      preserveDrawingBuffer: false,
-      powerPreference: opts.powerPreference ?? "high-performance"
+      powerPreference: opts.powerPreference ?? "high-performance",
+      forceWebGL: opts.forceWebGL ?? false,
+      samples: opts.samples ?? 0
     });
-    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    await renderer.init();
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.info.autoReset = false;
     const caps = probeCaps(renderer);
@@ -458,12 +541,17 @@ var Engine = class _Engine {
   }
   async compile(scene, camera) {
     this.mark("compile-start");
-    if (typeof this.renderer.compileAsync === "function") {
-      await this.renderer.compileAsync(scene, camera);
-    } else {
-      this.renderer.compile(scene, camera);
-    }
+    await this.renderer.compileAsync(scene, camera);
     this.mark("compile-end");
+  }
+  /**
+   * Simulate or recover from a WebGPU device loss cleanly without page reload.
+   * Used by `wfe qa contextloss` on WebGPU and by applications handling GPU resets.
+   */
+  async simulateDeviceLoss(durationMs = 200) {
+    this.contextGuard.notifyLost({ api: this.backend === "webgpu" ? "WebGPU" : "WebGL2", reason: "simulated" });
+    await new Promise((r) => setTimeout(r, durationMs));
+    await this.contextGuard.notifyRestored();
   }
   mark(name) {
     const t = performance.now();
@@ -481,7 +569,10 @@ var Engine = class _Engine {
     for (let i = 0; i < list.length; i++) list[i].late?.(dt, elapsed);
     for (let i = 0; i < list.length; i++) list[i].render?.(dt, elapsed);
     const cpuMs = performance.now() - cpuStart;
-    this.stats.record(rawDtMs, cpuMs, this.renderer.info.render.calls, this.renderer.info.render.triangles);
+    const renderInfo = this.renderer.info.render;
+    const calls = renderInfo.drawCalls ?? renderInfo.calls ?? 0;
+    const tris = renderInfo.triangles ?? 0;
+    this.stats.record(rawDtMs, cpuMs, calls, tris);
   };
   handleResize = () => {
     const w = Math.max(1, window.innerWidth);
@@ -514,7 +605,7 @@ var Engine = class _Engine {
 };
 
 // src/core/scratch.ts
-import * as THREE2 from "three";
+import * as THREE2 from "three/webgpu";
 var scratch = {
   v0: new THREE2.Vector3(),
   v1: new THREE2.Vector3(),
@@ -534,174 +625,11 @@ var scratch = {
 };
 
 // src/render/RenderPipeline.ts
-import * as THREE8 from "three";
-
-// src/render/chunks/glsl.ts
-var WFE_QUAD_VERT = (
-  /* glsl */
-  `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
-}
-`
-);
-var WFE_COMMON_GLSL = (
-  /* glsl */
-  `
-uniform sampler2D tScene;
-uniform sampler2D tDepth;
-uniform sampler2D tBloom;
-uniform sampler2D tAO;
-uniform vec2 uPixel;
-uniform vec2 uNearFar;
-uniform mat4 uInvProj;
-uniform float uTime;
-uniform float uFxaa;
-uniform float uBloomStrength;
-uniform float uAOStrength;
-
-float wfe_linearDepth(vec2 uv) {
-  float d = texture2D(tDepth, uv).r;
-  float n = uNearFar.x;
-  float f = uNearFar.y;
-  return (n * f) / max(1e-5, f - d * (f - n));
-}
-
-vec3 wfe_viewPos(vec2 uv) {
-  float d = texture2D(tDepth, uv).r;
-  vec4 p = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-  return p.xyz / max(1e-5, p.w);
-}
-
-float wfe_luma(vec3 c) {
-  return dot(c, vec3(0.299, 0.587, 0.114));
-}
-
-vec3 wfe_fxaa(sampler2D tex, vec2 uv) {
-  vec3 rgbM = texture2D(tex, uv).rgb;
-  if (uFxaa < 0.5) return rgbM;
-  vec3 rgbNW = texture2D(tex, uv + vec2(-1.0, -1.0) * uPixel).rgb;
-  vec3 rgbNE = texture2D(tex, uv + vec2( 1.0, -1.0) * uPixel).rgb;
-  vec3 rgbSW = texture2D(tex, uv + vec2(-1.0,  1.0) * uPixel).rgb;
-  vec3 rgbSE = texture2D(tex, uv + vec2( 1.0,  1.0) * uPixel).rgb;
-
-  float lumaM  = wfe_luma(rgbM);
-  float lumaNW = wfe_luma(rgbNW);
-  float lumaNE = wfe_luma(rgbNE);
-  float lumaSW = wfe_luma(rgbSW);
-  float lumaSE = wfe_luma(rgbSE);
-
-  float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
-  float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
-  if (lumaMax - lumaMin < max(0.0312, lumaMax * 0.125)) return rgbM;
-
-  vec2 dir;
-  dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
-  dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
-  float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
-  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-  dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * uPixel;
-
-  vec3 rgbA = 0.5 * (
-    texture2D(tex, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
-    texture2D(tex, uv + dir * (2.0 / 3.0 - 0.5)).rgb
-  );
-  vec3 rgbB = rgbA * 0.5 + 0.25 * (
-    texture2D(tex, uv + dir * -0.5).rgb +
-    texture2D(tex, uv + dir *  0.5).rgb
-  );
-  float lumaB = wfe_luma(rgbB);
-  return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
-}
-
-float wfe_interleavedNoise(vec2 p) {
-  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
-
-vec3 wfe_dither(vec3 c) {
-  float n = wfe_interleavedNoise(gl_FragCoord.xy + fract(uTime) * 37.0);
-  float tri = (n < 0.5 ? sqrt(2.0 * n) - 1.0 : 1.0 - sqrt(2.0 - 2.0 * n));
-  return c + tri * (1.0 / 255.0);
-}
-`
-);
-function expandWfeChunks(fragmentShader) {
-  return fragmentShader.replace("#include <wfe_common>", WFE_COMMON_GLSL);
-}
-
-// src/render/fullscreen.ts
-import * as THREE3 from "three";
-var sharedTri = null;
-var sharedCam = null;
-function getFullscreenGeometry() {
-  if (!sharedTri) {
-    sharedTri = new THREE3.BufferGeometry();
-    sharedTri.setAttribute(
-      "position",
-      new THREE3.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)
-    );
-    sharedTri.setAttribute("uv", new THREE3.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
-  }
-  return sharedTri;
-}
-function getFullscreenCamera() {
-  if (!sharedCam) {
-    sharedCam = new THREE3.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  }
-  return sharedCam;
-}
-function createFullscreenPass(fragmentShader, uniforms, blending = THREE3.NoBlending) {
-  const material = new THREE3.ShaderMaterial({
-    vertexShader: WFE_QUAD_VERT,
-    fragmentShader,
-    uniforms,
-    depthTest: false,
-    depthWrite: false,
-    blending
-  });
-  const mesh = new THREE3.Mesh(getFullscreenGeometry(), material);
-  mesh.frustumCulled = false;
-  const cam = getFullscreenCamera();
-  return {
-    mesh,
-    material,
-    render(renderer, target) {
-      renderer.setRenderTarget(target);
-      renderer.render(mesh, cam);
-    },
-    dispose() {
-      material.dispose();
-    }
-  };
-}
-
-// src/render/HdrTarget.ts
-import * as THREE4 from "three";
-function createHdrTarget(width, height, opts = {}) {
-  const fmt = opts.format ?? "RGBA16F";
-  const isFloat = fmt !== "RGBA8";
-  const targetOpts = {
-    type: isFloat ? THREE4.HalfFloatType : THREE4.UnsignedByteType,
-    format: THREE4.RGBAFormat,
-    minFilter: opts.minFilter ?? THREE4.LinearFilter,
-    magFilter: opts.magFilter ?? THREE4.LinearFilter,
-    depthBuffer: opts.depth ?? false,
-    stencilBuffer: false,
-    samples: opts.samples ?? 0
-  };
-  if (fmt === "R11F_G11F_B10F" && (opts.samples ?? 0) === 0) {
-    targetOpts.format = THREE4.RGBFormat;
-    targetOpts.type = THREE4.UnsignedInt101111Type;
-    targetOpts.internalFormat = "R11F_G11F_B10F";
-  }
-  const rt = new THREE4.WebGLRenderTarget(Math.max(1, width), Math.max(1, height), targetOpts);
-  if (opts.depth) {
-    rt.depthTexture = new THREE4.DepthTexture(Math.max(1, width), Math.max(1, height), THREE4.UnsignedIntType);
-  }
-  return rt;
-}
+import * as THREE3 from "three/webgpu";
+import { pass, uniform, screenUV, vec4 as vec42, float as float2, clamp as clamp3 } from "three/tsl";
+import { bloom } from "three/addons/tsl/display/BloomNode.js";
+import { fxaa } from "three/addons/tsl/display/FXAANode.js";
+import { ao as gtao } from "three/addons/tsl/display/GTAONode.js";
 
 // src/render/DynamicResolution.ts
 var DynamicResolution = class {
@@ -756,499 +684,126 @@ var DynamicResolution = class {
   }
 };
 
-// src/render/passes/BloomPass.ts
-import * as THREE5 from "three";
-var DOWN_FRAG = (
-  /* glsl */
-  `
-varying vec2 vUv;
-uniform sampler2D uSrc;
-uniform vec2 uTexel;
-uniform float uPrefilter;
-uniform float uThreshold;
-uniform float uKnee;
-vec3 q(vec2 o) { return texture2D(uSrc, vUv + o * uTexel).rgb; }
-void main() {
-  vec3 a = q(vec2(-1., -1.)), b = q(vec2(1., -1.)), c = q(vec2(-1., 1.)), d = q(vec2(1., 1.));
-  vec3 e = q(vec2(-2., 0.)),  f = q(vec2(2., 0.)),  g = q(vec2(0., -2.)), h = q(vec2(0., 2.)), m = q(vec2(0.));
-  vec3 col = (a + b + c + d) * 0.125 + (e + f + g + h) * 0.0625 + m * 0.25;
-  if (uPrefilter > 0.5) {
-    col = min(col, vec3(24.0));
-    float br = max(col.r, max(col.g, col.b));
-    float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
-    soft = (soft * soft) / (4.0 * uKnee + 1e-4);
-    col *= max(soft, br - uThreshold) / max(br, 1e-4);
-    col += m * 0.012;
-  }
-  gl_FragColor = vec4(col, 1.0);
+// src/render/chunks/tsl.ts
+import {
+  Fn,
+  float,
+  vec2,
+  vec3,
+  vec4,
+  dot,
+  fract,
+  sin,
+  clamp as clamp2,
+  pow,
+  mix as mix2,
+  smoothstep,
+  max,
+  length,
+  sub,
+  mul,
+  add
+} from "three/tsl";
+var acesFilm = Fn(([col]) => {
+  const x = max(col, vec3(0));
+  const a = x.mul(x.mul(2.51).add(0.03));
+  const b = x.mul(x.mul(2.43).add(0.59)).add(0.14);
+  return clamp2(a.div(b), 0, 1);
+});
+var linearToSrgb = Fn(([col]) => {
+  const c = clamp2(col, 0, 1);
+  const lo = c.mul(12.92);
+  const hi = pow(c, vec3(1 / 2.4)).mul(1.055).sub(0.055);
+  return mix2(lo, hi, smoothstep(31308e-7, 31309e-7, c));
+});
+var hash12 = Fn(([p]) => {
+  const h = dot(p, vec2(127.1, 311.7));
+  return fract(sin(h).mul(43758.5453123));
+});
+var triangularDither = Fn(([uvNode, timeNode]) => {
+  const seed = uvNode.mul(vec2(1920, 1080)).add(fract(timeNode.mul(13.37)).mul(97));
+  const r1 = hash12(seed);
+  const r2 = hash12(seed.add(vec2(17.13, 31.7)));
+  return r1.add(r2).sub(1).div(255);
+});
+var filmGrain = Fn(([uvNode, timeNode, amount]) => {
+  const seed = uvNode.mul(vec2(1280, 720)).add(fract(timeNode.mul(24)).mul(vec2(137, 293)));
+  const n = hash12(seed).sub(0.5);
+  return n.mul(amount);
+});
+var vignette = Fn(([uvNode, strength, softness]) => {
+  const d = length(sub(uvNode, vec2(0.5, 0.5)));
+  const v = smoothstep(float(0.85), max(float(0.1), float(0.85).sub(softness)), d);
+  return mix2(float(1).sub(strength), float(1), v);
+});
+var wfeOpticalGrade = Fn(([col, warmth, contrast]) => {
+  const luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  const shadowTint = vec3(0.95, 0.99, 1.05);
+  const highTint = mix2(vec3(1, 1, 1), vec3(1.05, 1.01, 0.94), warmth);
+  const graded = col.mul(mix2(shadowTint, highTint, smoothstep(0.14, 0.78, luma)));
+  const contrasted = mix2(graded, graded.mul(graded).mul(float(3).sub(graded.mul(2))), contrast);
+  return clamp2(contrasted, 0, 1);
+});
+function buildDefaultGradeNode(ctx) {
+  return Fn(() => {
+    const aoFactor = mix2(float(1), clamp2(ctx.ao, 0, 1), ctx.aoStrength);
+    const halationBloom = ctx.bloom.rgb.mul(vec3(1.04, 0.99, 0.94));
+    const hdr = add(mul(ctx.color.rgb, aoFactor), mul(halationBloom, ctx.bloomStrength)).mul(ctx.exposure);
+    const mapped = acesFilm(hdr);
+    const graded = wfeOpticalGrade(mapped, ctx.warmth, ctx.contrast);
+    const vig = vignette(ctx.uv, ctx.vignetteStrength, float(0.55));
+    const gr = filmGrain(ctx.uv, ctx.time, ctx.grainStrength);
+    const srgb = linearToSrgb(clamp2(graded.mul(vig).add(gr), 0, 1));
+    const dithered = clamp2(srgb.add(triangularDither(ctx.uv, ctx.time)), 0, 1);
+    return vec4(dithered, float(1));
+  })();
 }
-`
-);
-var UP_FRAG = (
-  /* glsl */
-  `
-varying vec2 vUv;
-uniform sampler2D uSrc;
-uniform vec2 uTexel;
-vec3 q(float x, float y) { return texture2D(uSrc, vUv + vec2(x, y) * uTexel).rgb; }
-void main() {
-  vec3 s = q(-1., -1.) + q(1., -1.) + q(-1., 1.) + q(1., 1.)
-         + 2.0 * (q(0., -1.) + q(0., 1.) + q(-1., 0.) + q(1., 0.))
-         + 4.0 * q(0., 0.);
-  gl_FragColor = vec4(s * 0.0625, 1.0);
-}
-`
-);
-var BloomPass = class {
-  mips = [];
-  down;
-  up;
-  downU;
-  upU;
-  levels;
-  start;
-  format;
-  constructor(opts = {}) {
-    this.levels = Math.max(1, opts.levels ?? 4);
-    this.start = Math.max(1, opts.start ?? 1);
-    this.format = opts.format ?? "RGBA16F";
-    this.downU = {
-      uSrc: { value: null },
-      uTexel: { value: new THREE5.Vector2() },
-      uPrefilter: { value: 0 },
-      uThreshold: { value: opts.threshold ?? 0.62 },
-      uKnee: { value: opts.knee ?? 0.42 }
-    };
-    this.upU = {
-      uSrc: { value: null },
-      uTexel: { value: new THREE5.Vector2() }
-    };
-    this.down = createFullscreenPass(DOWN_FRAG, this.downU, THREE5.NoBlending);
-    this.up = createFullscreenPass(UP_FRAG, this.upU, THREE5.AdditiveBlending);
-    this.rebuildTargets(64, 64);
-  }
-  get texture() {
-    return this.mips[0].texture;
-  }
-  get strength() {
-    return 1.15 / Math.sqrt(this.levels);
-  }
-  configure(levels, start, width, height, format) {
-    const nextLevels = Math.max(1, levels);
-    const nextStart = Math.max(1, start);
-    const nextFmt = format ?? this.format;
-    const countChanged = nextLevels !== this.levels || nextFmt !== this.format;
-    this.levels = nextLevels;
-    this.start = nextStart;
-    this.format = nextFmt;
-    if (countChanged) {
-      this.rebuildTargets(width, height);
-    } else {
-      this.resize(width, height);
-    }
-  }
-  rebuildTargets(width, height) {
-    for (let i = 0; i < this.mips.length; i++) this.mips[i].dispose();
-    this.mips = [];
-    for (let i = 0; i < this.levels; i++) {
-      const k = 1 << i + this.start;
-      this.mips.push(
-        createHdrTarget(Math.max(1, Math.ceil(width / k)), Math.max(1, Math.ceil(height / k)), {
-          depth: false,
-          format: this.format
-        })
-      );
-    }
-  }
-  resize(width, height) {
-    for (let i = 0; i < this.mips.length; i++) {
-      const k = 1 << i + this.start;
-      const w = Math.max(1, Math.ceil(width / k));
-      const h = Math.max(1, Math.ceil(height / k));
-      if (this.mips[i].width !== w || this.mips[i].height !== h) {
-        this.mips[i].setSize(w, h);
-      }
-    }
-  }
-  render(renderer, source) {
-    let src = source;
-    for (let i = 0; i < this.mips.length; i++) {
-      const ratio = i === 0 ? 1 << this.start - 1 : 1;
-      this.downU.uSrc.value = src.texture;
-      this.downU.uTexel.value.set(ratio / src.width, ratio / src.height);
-      this.downU.uPrefilter.value = i === 0 ? 1 : 0;
-      this.down.render(renderer, this.mips[i]);
-      src = this.mips[i];
-    }
-    const prevAutoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    for (let i = this.mips.length - 1; i > 0; i--) {
-      this.upU.uSrc.value = this.mips[i].texture;
-      this.upU.uTexel.value.set(1 / this.mips[i].width, 1 / this.mips[i].height);
-      this.up.render(renderer, this.mips[i - 1]);
-    }
-    renderer.autoClear = prevAutoClear;
-  }
-  dispose() {
-    for (let i = 0; i < this.mips.length; i++) this.mips[i].dispose();
-    this.mips.length = 0;
-    this.down.dispose();
-    this.up.dispose();
-  }
-};
-
-// src/render/passes/AOPass.ts
-import * as THREE6 from "three";
-var AO_FRAG = (
-  /* glsl */
-  `
-varying vec2 vUv;
-uniform sampler2D uDepth;
-uniform vec2 uPixel;
-uniform vec2 uNearFar;
-uniform float uRadius;
-uniform float uStrength;
-uniform float uMaxDist;
-
-float zAt(vec2 uv) {
-  float d = texture2D(uDepth, uv).r;
-  return (uNearFar.x * uNearFar.y) / max(1e-5, uNearFar.y - d * (uNearFar.y - uNearFar.x));
-}
-float hash(vec2 p) {
-  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
-
-void main() {
-  float z = zAt(vUv);
-  if (z >= uMaxDist) {
-    gl_FragColor = vec4(1.0);
-    return;
-  }
-  float o = 0.0;
-  float a = hash(gl_FragCoord.xy) * 6.2831853;
-  vec2 d = vec2(cos(a), sin(a));
-  vec2 r = vec2(uPixel.x / max(1e-6, uPixel.y), 1.0) * clamp(uRadius / z, 0.002, 0.11);
-  for (int i = 0; i < 5; i++) {
-    float t = (float(i) + 0.7) * 0.2;
-    vec2 offset = d * r * t * t;
-    float A = z - zAt(vUv + offset);
-    float B = z - zAt(vUv - offset);
-    float extent = 0.04 + 0.38 * t;
-    float ao1 = max(0.0, A - 0.0015 * z) / (abs(A) + 0.019 * t + 0.001) * max(0.0, 1.0 - abs(A) / extent);
-    float ao2 = max(0.0, B - 0.0015 * z) / (abs(B) + 0.019 * t + 0.001) * max(0.0, 1.0 - abs(B) / extent);
-    o += min(1.0, (ao1 + ao2) * smoothstep(0.001, 0.018 * t + 0.004, A + B));
-    d = mat2(-0.737, 0.676, -0.676, -0.737) * d;
-  }
-  float ao = 1.0 - clamp(o * 0.165 * uStrength, 0.0, 0.55);
-  gl_FragColor = vec4(ao, ao, ao, 1.0);
-}
-`
-);
-var BILATERAL_FRAG = (
-  /* glsl */
-  `
-varying vec2 vUv;
-uniform sampler2D uAO;
-uniform sampler2D uDepth;
-uniform vec2 uAxis;
-uniform vec2 uNearFar;
-
-float zAt(vec2 uv) {
-  float d = texture2D(uDepth, uv).r;
-  return (uNearFar.x * uNearFar.y) / max(1e-5, uNearFar.y - d * (uNearFar.y - uNearFar.x));
-}
-
-void main() {
-  float cZ = zAt(vUv);
-  float sum = texture2D(uAO, vUv).r * 0.32;
-  float wSum = 0.32;
-  for (int i = -2; i <= 2; i++) {
-    if (i == 0) continue;
-    vec2 uv = vUv + uAxis * float(i);
-    float z = zAt(uv);
-    float w = exp(-abs(z - cZ) * 4.0) * (abs(i) == 1 ? 0.22 : 0.12);
-    sum += texture2D(uAO, uv).r * w;
-    wSum += w;
-  }
-  float v = sum / max(1e-4, wSum);
-  gl_FragColor = vec4(v, v, v, 1.0);
-}
-`
-);
-var BILATERAL_SINGLE_FRAG = (
-  /* glsl */
-  `
-varying vec2 vUv;
-uniform sampler2D uAO;
-uniform sampler2D uDepth;
-uniform vec2 uPixel;
-uniform vec2 uNearFar;
-
-float zAt(vec2 uv) {
-  float d = texture2D(uDepth, uv).r;
-  return (uNearFar.x * uNearFar.y) / max(1e-5, uNearFar.y - d * (uNearFar.y - uNearFar.x));
-}
-
-void main() {
-  float cZ = zAt(vUv);
-  float sum = texture2D(uAO, vUv).r * 0.28;
-  float wSum = 0.28;
-  vec2 o0 = vec2(uPixel.x, 0.0);
-  vec2 o1 = vec2(0.0, uPixel.y);
-  vec2 o2 = vec2(uPixel.x, uPixel.y) * 1.35;
-  vec2 o3 = vec2(uPixel.x, -uPixel.y) * 1.35;
-  float z; float w;
-  z = zAt(vUv + o0); w = exp(-abs(z - cZ) * 4.0) * 0.12; sum += texture2D(uAO, vUv + o0).r * w; wSum += w;
-  z = zAt(vUv - o0); w = exp(-abs(z - cZ) * 4.0) * 0.12; sum += texture2D(uAO, vUv - o0).r * w; wSum += w;
-  z = zAt(vUv + o1); w = exp(-abs(z - cZ) * 4.0) * 0.12; sum += texture2D(uAO, vUv + o1).r * w; wSum += w;
-  z = zAt(vUv - o1); w = exp(-abs(z - cZ) * 4.0) * 0.12; sum += texture2D(uAO, vUv - o1).r * w; wSum += w;
-  z = zAt(vUv + o2); w = exp(-abs(z - cZ) * 4.0) * 0.06; sum += texture2D(uAO, vUv + o2).r * w; wSum += w;
-  z = zAt(vUv - o2); w = exp(-abs(z - cZ) * 4.0) * 0.06; sum += texture2D(uAO, vUv - o2).r * w; wSum += w;
-  z = zAt(vUv + o3); w = exp(-abs(z - cZ) * 4.0) * 0.06; sum += texture2D(uAO, vUv + o3).r * w; wSum += w;
-  z = zAt(vUv - o3); w = exp(-abs(z - cZ) * 4.0) * 0.06; sum += texture2D(uAO, vUv - o3).r * w; wSum += w;
-  float v = sum / max(1e-4, wSum);
-  gl_FragColor = vec4(v, v, v, 1.0);
-}
-`
-);
-var AOPass = class {
-  mode;
-  blur;
-  rtRaw;
-  rtBlurA;
-  rtBlurB;
-  whiteTex;
-  aoPass;
-  blurPass;
-  singleBlurPass;
-  aoU;
-  blurU;
-  singleBlurU;
-  curW = 1;
-  curH = 1;
-  constructor(opts = {}) {
-    this.mode = opts.mode ?? "half";
-    this.blur = opts.blur ?? "single";
-    const mk = () => new THREE6.WebGLRenderTarget(1, 1, {
-      minFilter: THREE6.LinearFilter,
-      magFilter: THREE6.LinearFilter,
-      depthBuffer: false,
-      stencilBuffer: false
-    });
-    this.rtRaw = mk();
-    this.rtBlurA = mk();
-    this.rtBlurB = mk();
-    this.whiteTex = new THREE6.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-    this.whiteTex.needsUpdate = true;
-    this.aoU = {
-      uDepth: { value: null },
-      uPixel: { value: new THREE6.Vector2(1, 1) },
-      uNearFar: { value: new THREE6.Vector2(0.05, 100) },
-      uRadius: { value: opts.radius ?? 0.082 },
-      uStrength: { value: opts.strength ?? 1 },
-      uMaxDist: { value: opts.maxDist ?? 38 }
-    };
-    this.blurU = {
-      uAO: { value: null },
-      uDepth: { value: null },
-      uAxis: { value: new THREE6.Vector2() },
-      uNearFar: { value: new THREE6.Vector2(0.05, 100) }
-    };
-    this.singleBlurU = {
-      uAO: { value: null },
-      uDepth: { value: null },
-      uPixel: { value: new THREE6.Vector2(1, 1) },
-      uNearFar: { value: new THREE6.Vector2(0.05, 100) }
-    };
-    this.aoPass = createFullscreenPass(AO_FRAG, this.aoU);
-    this.blurPass = createFullscreenPass(BILATERAL_FRAG, this.blurU);
-    this.singleBlurPass = createFullscreenPass(BILATERAL_SINGLE_FRAG, this.singleBlurU);
-  }
-  get texture() {
-    if (this.mode === "off") return this.whiteTex;
-    if (this.blur === "none") return this.rtRaw.texture;
-    if (this.blur === "single") return this.rtBlurA.texture;
-    return this.rtBlurB.texture;
-  }
-  setMode(mode, width, height) {
-    this.mode = mode;
-    this.resize(width, height);
-  }
-  setBlur(blur) {
-    this.blur = blur;
-  }
-  resize(width, height) {
-    const scale = this.mode === "full" ? 1 : 0.5;
-    const w = Math.max(1, Math.ceil(width * scale));
-    const h = Math.max(1, Math.ceil(height * scale));
-    if (w === this.curW && h === this.curH) return;
-    this.curW = w;
-    this.curH = h;
-    this.rtRaw.setSize(w, h);
-    if (this.blur !== "none") this.rtBlurA.setSize(w, h);
-    if (this.blur === "separable") this.rtBlurB.setSize(w, h);
-    this.aoU.uPixel.value.set(1 / w, 1 / h);
-    this.singleBlurU.uPixel.value.set(1 / w, 1 / h);
-  }
-  render(renderer, depthTex, near, far) {
-    if (this.mode === "off") return;
-    this.aoU.uDepth.value = depthTex;
-    this.aoU.uNearFar.value.set(near, far);
-    this.aoPass.render(renderer, this.rtRaw);
-    if (this.blur === "none") return;
-    const w = this.rtRaw.width;
-    const h = this.rtRaw.height;
-    if (this.blur === "single") {
-      if (this.rtBlurA.width !== w || this.rtBlurA.height !== h) this.rtBlurA.setSize(w, h);
-      this.singleBlurU.uAO.value = this.rtRaw.texture;
-      this.singleBlurU.uDepth.value = depthTex;
-      this.singleBlurU.uNearFar.value.set(near, far);
-      this.singleBlurU.uPixel.value.set(1 / w, 1 / h);
-      this.singleBlurPass.render(renderer, this.rtBlurA);
-      return;
-    }
-    if (this.rtBlurA.width !== w || this.rtBlurA.height !== h) this.rtBlurA.setSize(w, h);
-    if (this.rtBlurB.width !== w || this.rtBlurB.height !== h) this.rtBlurB.setSize(w, h);
-    this.blurU.uDepth.value = depthTex;
-    this.blurU.uNearFar.value.set(near, far);
-    this.blurU.uAO.value = this.rtRaw.texture;
-    this.blurU.uAxis.value.set(1 / w, 0);
-    this.blurPass.render(renderer, this.rtBlurA);
-    this.blurU.uAO.value = this.rtBlurA.texture;
-    this.blurU.uAxis.value.set(0, 1 / h);
-    this.blurPass.render(renderer, this.rtBlurB);
-  }
-  dispose() {
-    this.rtRaw.dispose();
-    this.rtBlurA.dispose();
-    this.rtBlurB.dispose();
-    this.whiteTex.dispose();
-    this.aoPass.dispose();
-    this.blurPass.dispose();
-    this.singleBlurPass.dispose();
-  }
-};
-
-// src/render/passes/AlphaPrepass.ts
-import * as THREE7 from "three";
-var AlphaPrepass = class {
-  layer;
-  materials = [];
-  savedColorWrite = [];
-  savedDepthWrite = [];
-  savedDepthFunc = [];
-  constructor(layer = 4) {
-    this.layer = layer;
-  }
-  /** Register materials used by meshes on `this.layer` (call once after scene build). */
-  register(material) {
-    if (this.materials.includes(material)) return;
-    this.materials.push(material);
-  }
-  /** Auto-discover materials from scene objects placed on `this.layer`. */
-  collectFromScene(scene) {
-    scene.traverse((obj) => {
-      if (obj.isMesh && obj.layers.isEnabled(this.layer)) {
-        const mat = obj.material;
-        if (Array.isArray(mat)) {
-          for (let i = 0; i < mat.length; i++) this.register(mat[i]);
-        } else if (mat) {
-          this.register(mat);
-        }
-      }
-    });
-  }
-  render(renderer, scene, camera) {
-    if (this.materials.length === 0) return;
-    const prevMask = camera.layers.mask;
-    const prevAutoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    const mats = this.materials;
-    for (let i = 0; i < mats.length; i++) {
-      this.savedColorWrite[i] = mats[i].colorWrite;
-      this.savedDepthWrite[i] = mats[i].depthWrite;
-      this.savedDepthFunc[i] = mats[i].depthFunc;
-      mats[i].colorWrite = false;
-      mats[i].depthWrite = true;
-      mats[i].depthFunc = THREE7.LessEqualDepth;
-    }
-    camera.layers.set(this.layer);
-    renderer.render(scene, camera);
-    for (let i = 0; i < mats.length; i++) {
-      mats[i].colorWrite = true;
-      mats[i].depthWrite = false;
-      mats[i].depthFunc = THREE7.EqualDepth;
-    }
-    renderer.render(scene, camera);
-    for (let i = 0; i < mats.length; i++) {
-      mats[i].colorWrite = this.savedColorWrite[i];
-      mats[i].depthWrite = this.savedDepthWrite[i];
-      mats[i].depthFunc = this.savedDepthFunc[i];
-    }
-    camera.layers.mask = prevMask;
-    renderer.autoClear = prevAutoClear;
-  }
-};
 
 // src/render/RenderPipeline.ts
-var RenderPipeline = class {
+var RenderPipeline2 = class {
   engine;
   scene;
   camera;
-  bloom;
-  ao;
-  alphaPrepass;
+  pipeline;
   dynRes;
-  gradeUniforms;
-  alphaPrepassEnabled = true;
-  bloomStart;
-  sceneTarget;
-  gradePass;
-  customPasses = [];
+  uniforms;
+  gradeBuilder;
+  bloomCfg;
+  aoCfg;
+  scenePass;
+  bloomNode = null;
+  aoNode = null;
   width = 1;
   height = 1;
   cssWidth = 1;
   cssHeight = 1;
   userScale = 1;
-  hdrFormat;
   constructor(engine, opts) {
     this.engine = engine;
     this.scene = opts.scene;
     this.camera = opts.camera;
-    this.hdrFormat = opts.hdrFormat ?? engine.caps.hdrFormat;
-    const samples = this.effectiveSamples(engine.tier);
-    this.sceneTarget = createHdrTarget(16, 16, {
-      depth: true,
-      samples,
-      format: this.hdrFormat
-    });
-    this.bloomStart = opts.bloom && typeof opts.bloom === "object" ? opts.bloom.start ?? 1 : 1;
-    this.bloom = opts.bloom === false ? null : new BloomPass({
-      levels: engine.tier.bloomLevels,
-      format: this.hdrFormat,
-      ...opts.bloom
-    });
-    this.ao = opts.ao === false ? null : new AOPass({
-      mode: engine.tier.ao,
-      ...opts.ao
-    });
-    this.alphaPrepass = opts.alphaPrepassLayer !== void 0 ? new AlphaPrepass(opts.alphaPrepassLayer) : null;
+    this.bloomCfg = opts.bloom === void 0 ? {} : opts.bloom;
+    this.aoCfg = opts.ao === void 0 ? {} : opts.ao;
+    this.gradeBuilder = opts.gradeNode ?? ((ctx) => buildDefaultGradeNode(ctx));
     this.dynRes = opts.dynamicResolution === false ? null : new DynamicResolution(opts.dynamicResolution);
-    this.gradeUniforms = {
-      tScene: { value: this.sceneTarget.texture },
-      tDepth: { value: this.sceneTarget.depthTexture },
-      tBloom: { value: this.bloom ? this.bloom.texture : null },
-      tAO: { value: this.ao ? this.ao.texture : null },
-      uPixel: { value: new THREE8.Vector2(1, 1) },
-      uNearFar: { value: new THREE8.Vector2(this.camera.near, this.camera.far) },
-      uInvProj: { value: this.camera.projectionMatrixInverse },
-      uTime: { value: 0 },
-      uFxaa: { value: engine.tier.aa === "fxaa" ? 1 : 0 },
-      uBloomStrength: { value: this.bloom ? this.bloom.strength : 0 },
-      uAOStrength: { value: engine.tier.ao === "off" ? 0 : 1 },
-      ...opts.gradeUniforms ?? {}
+    const bloomOn = this.bloomCfg !== false && engine.tier.bloomLevels > 0;
+    const aoOn = this.aoCfg !== false && engine.tier.ao !== "off";
+    this.uniforms = {
+      pixel: uniform(new THREE3.Vector2(1 / 1280, 1 / 720)),
+      time: uniform(0),
+      near: uniform(this.camera.near),
+      far: uniform(this.camera.far),
+      bloomStrength: uniform(bloomOn ? typeof this.bloomCfg === "object" ? this.bloomCfg.strength ?? 0.35 : 0.35 : 0),
+      aoStrength: uniform(aoOn ? 1 : 0),
+      exposure: uniform(opts.exposure ?? 1),
+      vignetteStrength: uniform(opts.vignette ?? 0.28),
+      grainStrength: uniform(opts.grain ?? 0.018),
+      warmth: uniform(opts.warmth ?? 0.35),
+      contrast: uniform(opts.contrast ?? 0.12)
     };
-    this.gradePass = createFullscreenPass(expandWfeChunks(opts.gradeFragment), this.gradeUniforms);
+    this.pipeline = new THREE3.RenderPipeline(engine.renderer);
+    this.pipeline.outputColorTransform = false;
+    this.rebuildGraph(engine.tier);
     const w = typeof window !== "undefined" ? window.innerWidth : 1280;
     const h = typeof window !== "undefined" ? window.innerHeight : 720;
     this.resize(w, h);
@@ -1259,42 +814,79 @@ var RenderPipeline = class {
   get renderHeight() {
     return this.height;
   }
-  get target() {
-    return this.sceneTarget;
-  }
-  effectiveSamples(tier) {
-    if (this.engine.caps.software || tier.msaa === 0) return 0;
-    return Math.min(tier.msaa, this.engine.caps.maxSamples);
-  }
   setUserScale(scale) {
     this.userScale = Math.max(0.5, Math.min(1.5, scale));
     this.resize(this.cssWidth, this.cssHeight);
   }
-  addPass(pass) {
-    this.customPasses.push(pass);
-    pass.resize?.(this.width, this.height);
+  /** Rebuild the TSL post-processing node graph for a given quality tier. */
+  rebuildGraph(tier) {
+    this.scenePass = pass(this.scene, this.camera);
+    const sceneColor = this.scenePass.getTextureNode("output");
+    const sceneDepth = this.scenePass.getTextureNode("depth");
+    const viewDistance = this.scenePass.getViewZNode().negate();
+    const linearDepth = this.scenePass.getLinearDepthNode();
+    const useBloom = this.bloomCfg !== false && tier.bloomLevels > 0;
+    let bloomOut = vec42(0, 0, 0, 0);
+    if (useBloom) {
+      const cfg = typeof this.bloomCfg === "object" ? this.bloomCfg : {};
+      const strength = cfg.strength ?? 0.35;
+      const radius = cfg.radius ?? 0.45;
+      const threshold = cfg.threshold ?? 0.9;
+      this.bloomNode = bloom(sceneColor, 1, radius, threshold);
+      if (cfg.smoothWidth !== void 0 && this.bloomNode.smoothWidth) {
+        this.bloomNode.smoothWidth.value = cfg.smoothWidth;
+      }
+      this.uniforms.bloomStrength.value = strength;
+      bloomOut = this.bloomNode;
+    } else {
+      this.bloomNode = null;
+      this.uniforms.bloomStrength.value = 0;
+    }
+    const useAO = this.aoCfg !== false && tier.ao !== "off";
+    let aoOut = float2(1);
+    if (useAO) {
+      const cfg = typeof this.aoCfg === "object" ? this.aoCfg : {};
+      this.aoNode = gtao(sceneDepth, null, this.camera);
+      this.aoNode.resolutionScale = cfg.resolutionScale ?? (tier.ao === "full" ? 1 : 0.5);
+      if (cfg.radius !== void 0) this.aoNode.radius.value = cfg.radius;
+      if (cfg.distanceExponent !== void 0) this.aoNode.distanceExponent.value = cfg.distanceExponent;
+      if (cfg.thickness !== void 0) this.aoNode.thickness.value = cfg.thickness;
+      if (cfg.scale !== void 0) this.aoNode.scale.value = cfg.scale;
+      if (cfg.samples !== void 0) this.aoNode.samples.value = cfg.samples;
+      else this.aoNode.samples.value = tier.ao === "full" ? 12 : 8;
+      this.uniforms.aoStrength.value = 1;
+      aoOut = clamp3(this.aoNode.getTextureNode().r, 0, 1);
+    } else {
+      this.aoNode = null;
+      this.uniforms.aoStrength.value = 0;
+    }
+    const ctx = {
+      color: sceneColor,
+      depth: sceneDepth,
+      viewDistance,
+      linearDepth,
+      bloom: bloomOut,
+      ao: aoOut,
+      uv: screenUV,
+      pixel: this.uniforms.pixel,
+      time: this.uniforms.time,
+      near: this.uniforms.near,
+      far: this.uniforms.far,
+      bloomStrength: this.uniforms.bloomStrength,
+      aoStrength: this.uniforms.aoStrength,
+      exposure: this.uniforms.exposure,
+      vignetteStrength: this.uniforms.vignetteStrength,
+      grainStrength: this.uniforms.grainStrength,
+      warmth: this.uniforms.warmth,
+      contrast: this.uniforms.contrast,
+      scenePass: this.scenePass
+    };
+    const graded = this.gradeBuilder(ctx);
+    this.pipeline.outputNode = tier.aa === "fxaa" ? fxaa(graded) : graded;
+    this.pipeline.needsUpdate = true;
   }
   onTier(tier) {
-    const samples = this.effectiveSamples(tier);
-    if (this.sceneTarget.samples !== samples) {
-      this.sceneTarget.dispose();
-      this.sceneTarget = createHdrTarget(this.width, this.height, {
-        depth: true,
-        samples,
-        format: this.hdrFormat
-      });
-      this.gradeUniforms.tScene.value = this.sceneTarget.texture;
-      this.gradeUniforms.tDepth.value = this.sceneTarget.depthTexture;
-    }
-    this.gradeUniforms.uFxaa.value = tier.aa === "fxaa" ? 1 : 0;
-    this.gradeUniforms.uAOStrength.value = tier.ao === "off" ? 0 : 1;
-    this.bloom?.configure(tier.bloomLevels, this.bloomStart, this.width, this.height, this.hdrFormat);
-    if (this.bloom) {
-      this.gradeUniforms.tBloom.value = this.bloom.texture;
-      this.gradeUniforms.uBloomStrength.value = this.bloom.strength;
-    }
-    this.ao?.setMode(tier.ao, this.width, this.height);
-    if (this.ao) this.gradeUniforms.tAO.value = this.ao.texture;
+    this.rebuildGraph(tier);
     this.dynRes?.reset();
     this.resize(this.cssWidth, this.cssHeight);
   }
@@ -1310,86 +902,35 @@ var RenderPipeline = class {
     const h = Math.max(90, Math.round(this.cssHeight * ratio));
     this.width = w;
     this.height = h;
+    this.engine.renderer.setPixelRatio(1);
     this.engine.renderer.setSize(w, h, false);
     this.camera.aspect = this.cssWidth / this.cssHeight;
     this.camera.updateProjectionMatrix();
-    this.sceneTarget.setSize(w, h);
-    this.bloom?.resize(w, h);
-    this.ao?.resize(w, h);
-    this.gradeUniforms.uPixel.value.set(1 / w, 1 / h);
-    this.gradeUniforms.uNearFar.value.set(this.camera.near, this.camera.far);
-    for (let i = 0; i < this.customPasses.length; i++) {
-      this.customPasses[i].resize?.(w, h);
-    }
+    this.uniforms.pixel.value.set(1 / w, 1 / h);
+    this.uniforms.near.value = this.camera.near;
+    this.uniforms.far.value = this.camera.far;
   }
   render(dt, elapsed = 0) {
-    const renderer = this.engine.renderer;
     if (this.dynRes?.update(dt, this.engine.stats)) {
       this.resize(this.cssWidth, this.cssHeight);
     }
-    for (let i = 0; i < this.customPasses.length; i++) {
-      if (this.customPasses[i].before === "scene") {
-        this.customPasses[i].render(renderer, dt, elapsed);
-      }
-    }
-    renderer.setRenderTarget(this.sceneTarget);
-    renderer.clear();
-    if (this.alphaPrepass && this.alphaPrepassEnabled) {
-      const prevMask = this.camera.layers.mask;
-      this.camera.layers.disable(this.alphaPrepass.layer);
-      renderer.render(this.scene, this.camera);
-      this.camera.layers.mask = prevMask;
-      this.alphaPrepass.render(renderer, this.scene, this.camera);
-    } else if (this.alphaPrepass) {
-      const prevMask = this.camera.layers.mask;
-      this.camera.layers.enable(this.alphaPrepass.layer);
-      renderer.render(this.scene, this.camera);
-      this.camera.layers.mask = prevMask;
-    } else {
-      renderer.render(this.scene, this.camera);
-    }
-    for (let i = 0; i < this.customPasses.length; i++) {
-      if (this.customPasses[i].before === "bloom") {
-        this.customPasses[i].render(renderer, dt, elapsed);
-      }
-    }
-    if (this.bloom) {
-      this.bloom.render(renderer, this.sceneTarget);
-      this.gradeUniforms.tBloom.value = this.bloom.texture;
-    }
-    if (this.ao && this.sceneTarget.depthTexture) {
-      this.ao.render(renderer, this.sceneTarget.depthTexture, this.camera.near, this.camera.far);
-      this.gradeUniforms.tAO.value = this.ao.texture;
-    }
-    for (let i = 0; i < this.customPasses.length; i++) {
-      const b = this.customPasses[i].before;
-      if (b === "ao" || b === "grade" || b === void 0) {
-        this.customPasses[i].render(renderer, dt, elapsed);
-      }
-    }
-    this.gradeUniforms.uTime.value = elapsed;
-    this.gradeUniforms.uNearFar.value.set(this.camera.near, this.camera.far);
-    this.gradePass.render(renderer, null);
+    this.uniforms.time.value = elapsed;
+    this.uniforms.near.value = this.camera.near;
+    this.uniforms.far.value = this.camera.far;
+    this.pipeline.render();
   }
   dispose() {
-    this.sceneTarget.dispose();
-    this.bloom?.dispose();
-    this.ao?.dispose();
-    this.gradePass.dispose();
-    for (let i = 0; i < this.customPasses.length; i++) {
-      this.customPasses[i].dispose?.();
-    }
-    this.customPasses.length = 0;
+    this.pipeline.dispose();
   }
 };
 
 // src/render/InstancePool.ts
-import * as THREE9 from "three";
+import * as THREE4 from "three/webgpu";
 var InstancePool = class {
   mesh;
   geometry;
   material;
-  baseCenter = new THREE9.Vector3();
+  baseCenter = new THREE4.Vector3();
   baseRadius;
   dynamic;
   capacity;
@@ -1426,13 +967,13 @@ var InstancePool = class {
     this.visible = new Uint8Array(this.capacity);
     this.slotToHandle = new Uint32Array(this.capacity);
     this.handleToSlot = new Int32Array(this.capacity).fill(-1);
-    this.mesh = new THREE9.InstancedMesh(geometry, material, this.capacity);
+    this.mesh = new THREE4.InstancedMesh(geometry, material, this.capacity);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = opts.castShadow ?? true;
     this.mesh.receiveShadow = opts.receiveShadow ?? true;
     if (this.dynamic) {
-      this.mesh.instanceMatrix.setUsage(THREE9.DynamicDrawUsage);
+      this.mesh.instanceMatrix.setUsage(THREE4.DynamicDrawUsage);
     }
   }
   get size() {
@@ -1457,8 +998,8 @@ var InstancePool = class {
     this.handleToSlot = h2s;
     const gpuArr = new Float32Array(nextCap * 16);
     gpuArr.set(this.mesh.instanceMatrix.array);
-    const nextAttr = new THREE9.InstancedBufferAttribute(gpuArr, 16);
-    if (this.dynamic) nextAttr.setUsage(THREE9.DynamicDrawUsage);
+    const nextAttr = new THREE4.InstancedBufferAttribute(gpuArr, 16);
+    if (this.dynamic) nextAttr.setUsage(THREE4.DynamicDrawUsage);
     this.mesh.instanceMatrix = nextAttr;
     this.capacity = nextCap;
     this.dirtyAll = true;
@@ -1640,39 +1181,55 @@ var InstancePool = class {
 };
 
 // src/render/Particles.ts
-import * as THREE10 from "three";
+import * as THREE5 from "three/webgpu";
+import { uv, length as length2, smoothstep as smoothstep2, float as float3, vec4 as vec43, uniform as uniform2, color as tslColor } from "three/tsl";
+var _m4 = new THREE5.Matrix4();
+var _pos = new THREE5.Vector3();
+var _quat = new THREE5.Quaternion();
+var _scale = new THREE5.Vector3();
 var ParticlePool = class {
+  mesh;
+  /** Alias kept for ergonomics when adding to a scene (`scene.add(pool.points)`). */
   points;
   pos;
   vel;
   life;
-  posAttr;
   count;
+  size;
   floorY;
   next = 0;
   alive = 0;
   constructor(opts) {
     this.count = opts.count;
+    this.size = opts.size;
     this.floorY = opts.floorY ?? 0.02;
     this.pos = new Float32Array(opts.count * 3).fill(-999);
     this.vel = new Float32Array(opts.count * 3);
     this.life = new Float32Array(opts.count);
-    const geo = new THREE10.BufferGeometry();
-    this.posAttr = new THREE10.BufferAttribute(this.pos, 3);
-    this.posAttr.setUsage(THREE10.DynamicDrawUsage);
-    geo.setAttribute("position", this.posAttr);
-    const mat = new THREE10.PointsMaterial({
-      color: opts.color,
-      size: opts.size,
-      opacity: opts.opacity ?? 1,
-      map: opts.map ?? null,
+    const geo = new THREE5.PlaneGeometry(1, 1);
+    const mat = new THREE5.SpriteNodeMaterial({
       transparent: true,
       depthWrite: false,
-      blending: THREE10.AdditiveBlending
+      blending: THREE5.AdditiveBlending
     });
-    if (opts.glow && opts.glow !== 1) mat.color.multiplyScalar(opts.glow);
-    this.points = new THREE10.Points(geo, mat);
-    this.points.frustumCulled = false;
+    const col = new THREE5.Color(opts.color);
+    if (opts.glow && opts.glow !== 1) col.multiplyScalar(opts.glow);
+    const uColor = uniform2(col);
+    const uOpacity = uniform2(opts.opacity ?? 1);
+    if (opts.map) {
+      mat.map = opts.map;
+      mat.colorNode = tslColor(col);
+      mat.opacityNode = uOpacity;
+    } else {
+      const dist = length2(uv().sub(0.5));
+      const disc = float3(1).sub(smoothstep2(0.08, 0.5, dist));
+      mat.colorNode = vec43(uColor, disc.mul(uOpacity));
+    }
+    this.mesh = new THREE5.InstancedMesh(geo, mat, opts.count);
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.instanceMatrix.setUsage(THREE5.DynamicDrawUsage);
+    this.points = this.mesh;
   }
   emit(x, y, z, n, spread, up, out, span) {
     const pos = this.pos;
@@ -1691,7 +1248,7 @@ var ParticlePool = class {
       life[i] = span * (0.5 + Math.random() * 0.8);
     }
     this.alive = cap;
-    this.posAttr.needsUpdate = true;
+    this.syncInstances();
   }
   update(dt, gravity, drag) {
     if (this.alive === 0) return;
@@ -1704,9 +1261,13 @@ var ParticlePool = class {
     const cap = this.count;
     for (let i = 0; i < cap; i++) {
       if (life[i] <= 0) continue;
-      live++;
       const j = i * 3;
       life[i] -= dt;
+      if (life[i] <= 0) {
+        pos[j + 1] = -999;
+        continue;
+      }
+      live++;
       vel[j + 1] -= gravity * dt;
       vel[j] *= keep;
       vel[j + 1] *= keep;
@@ -1720,14 +1281,33 @@ var ParticlePool = class {
         vel[j] *= 0.5;
         vel[j + 2] *= 0.5;
       }
-      if (life[i] <= 0) pos[j + 1] = -999;
     }
     this.alive = live;
-    this.posAttr.needsUpdate = true;
+    this.syncInstances();
+  }
+  syncInstances() {
+    const pos = this.pos;
+    const life = this.life;
+    const cap = this.count;
+    const s = this.size;
+    let out = 0;
+    _quat.identity();
+    _scale.set(s, s, s);
+    for (let i = 0; i < cap; i++) {
+      if (life[i] <= 0) continue;
+      const j = i * 3;
+      _pos.set(pos[j], pos[j + 1], pos[j + 2]);
+      _m4.compose(_pos, _quat, _scale);
+      this.mesh.setMatrixAt(out++, _m4);
+    }
+    this.mesh.count = out;
+    this.mesh.visible = out > 0;
+    if (out > 0) this.mesh.instanceMatrix.needsUpdate = true;
   }
   dispose() {
-    this.points.geometry.dispose();
-    this.points.material.dispose();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.mesh.dispose();
   }
 };
 
@@ -1790,9 +1370,9 @@ var FirstPersonController = class {
     s.sprint = !s.crouch && !input.zoom && input.sprint && mag > 0.05;
     const speed = s.crouch ? t.crouchSpeed : input.zoom ? t.zoomSpeed : s.sprint ? t.sprintSpeed : t.walkSpeed;
     const cos = Math.cos(s.yaw);
-    const sin = Math.sin(s.yaw);
-    const targetVx = (fx * cos + fz * sin) * inv * speed;
-    const targetVz = (fz * cos - fx * sin) * inv * speed;
+    const sin2 = Math.sin(s.yaw);
+    const targetVx = (fx * cos + fz * sin2) * inv * speed;
+    const targetVz = (fz * cos - fx * sin2) * inv * speed;
     s.vx = damp(s.vx, targetVx, t.accel, dt);
     s.vz = damp(s.vz, targetVz, t.accel, dt);
     const oldX = s.x;
@@ -1855,7 +1435,7 @@ var FirstPersonController = class {
 };
 
 // src/assets/AssetManager.ts
-import * as THREE11 from "three";
+import * as THREE6 from "three/webgpu";
 
 // src/assets/payload.ts
 var MANIFEST_SELECTOR = 'script[type="application/wfe-manifest"]';
@@ -2331,7 +1911,7 @@ var BAKE_SCRIPT_TYPE = "application/wfe-bake";
 function collectTransfers(r) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
-  const add = (b) => {
+  const add2 = (b) => {
     if (b instanceof ArrayBuffer && !seen.has(b)) {
       seen.add(b);
       out.push(b);
@@ -2339,9 +1919,9 @@ function collectTransfers(r) {
   };
   const visit = (v, depth) => {
     if (!v || typeof v !== "object") return;
-    if (v instanceof ArrayBuffer) return add(v);
-    if (ArrayBuffer.isView(v)) return add(v.buffer);
-    if (typeof ImageData !== "undefined" && v instanceof ImageData) return add(v.data.buffer);
+    if (v instanceof ArrayBuffer) return add2(v);
+    if (ArrayBuffer.isView(v)) return add2(v.buffer);
+    if (typeof ImageData !== "undefined" && v instanceof ImageData) return add2(v.data.buffer);
     if (depth > 1) return;
     if (Array.isArray(v)) {
       for (const x of v) visit(x, depth + 1);
@@ -2769,12 +2349,12 @@ var AssetManager = class {
   async makeTexture(id, o) {
     const flipY = o.flipY !== false;
     const bitmap = await this.decodeImage(id, flipY);
-    const tex = new THREE11.Texture(bitmap);
+    const tex = new THREE6.Texture(bitmap);
     tex.name = id;
     tex.flipY = isBitmap(bitmap) ? false : flipY;
-    tex.colorSpace = o.srgb === false ? THREE11.NoColorSpace : THREE11.SRGBColorSpace;
+    tex.colorSpace = o.srgb === false ? THREE6.NoColorSpace : THREE6.SRGBColorSpace;
     tex.generateMipmaps = o.mipmaps !== false;
-    tex.minFilter = o.mipmaps === false ? THREE11.LinearFilter : THREE11.LinearMipmapLinearFilter;
+    tex.minFilter = o.mipmaps === false ? THREE6.LinearFilter : THREE6.LinearMipmapLinearFilter;
     tex.needsUpdate = true;
     const keepCPU = o.keepCPU ?? this.keepCPU;
     const rec = { id, opts: { ...o }, keepCPU, bitmap };
@@ -2811,7 +2391,7 @@ var AssetManager = class {
     };
   }
   applySampler(t, o) {
-    const wrap = o.repeat ? THREE11.RepeatWrapping : THREE11.ClampToEdgeWrapping;
+    const wrap = o.repeat ? THREE6.RepeatWrapping : THREE6.ClampToEdgeWrapping;
     const aniso = Math.max(1, o.aniso ?? 1);
     if (t.wrapS !== wrap || t.wrapT !== wrap || t.anisotropy !== aniso) {
       t.wrapS = t.wrapT = wrap;
@@ -4476,12 +4056,12 @@ var I18n = class _I18n {
   /** Every distinct character the game can display, sorted by code point. */
   corpus() {
     const chars = /* @__PURE__ */ new Set();
-    const add = (s) => {
+    const add2 = (s) => {
       for (const ch of s) chars.add(ch);
     };
-    for (const l of Object.keys(this.dict)) for (const v of Object.values(this.dict[l])) add(v);
-    for (const s of this.seen) add(s);
-    for (const s of this.extra) add(s);
+    for (const l of Object.keys(this.dict)) for (const v of Object.values(this.dict[l])) add2(v);
+    for (const s of this.seen) add2(s);
+    for (const s of this.extra) add2(s);
     return [...chars].sort((a, b) => a.codePointAt(0) - b.codePointAt(0)).join("");
   }
 };
@@ -4652,60 +4232,104 @@ function isEnvelope(p) {
   return !!p && typeof p === "object" && !Array.isArray(p) && typeof p.v === "number" && "d" in p && Object.keys(p).every((k) => k === "v" || k === "t" || k === "d");
 }
 export {
-  AOPass,
-  AlphaPrepass,
   AssetManager,
+  Atmosphere,
   AudioEngine,
   BakeCache,
   BakeHost,
-  BloomPass,
+  CameraRig,
+  CarryController,
   ContextGuard,
   DEFAULT_TIERS,
   DynamicResolution,
   Engine,
+  EntityBus,
+  FOOTSTEP_SURFACES,
   FirstPersonController,
+  FlashlightRig,
   HALF_PI,
   I18n,
   Input,
   InstancePool,
+  InteractionSystem,
+  Inventory,
+  LIGHTSTYLE_PRESETS,
+  LightRig,
+  LightStyle,
   Loop,
   MASK_ALL,
   MASK_DOOR,
   MASK_PHYSICS,
   MASK_SIGHT,
   MASK_SOLID,
+  MATERIAL_NAMES,
   OverlayManager,
   PI,
+  PROP_KINDS,
   ParticlePool,
   Payload,
-  RenderPipeline,
+  PrefabKit,
+  RenderPipeline2 as RenderPipeline,
+  SFX_INFO,
+  SFX_PRESETS,
   SaveStore,
+  SceneBuilder,
+  SequencePlayer,
+  SoundLibrary,
   SpatialWorld,
+  Spring,
   Stats,
   TAU,
+  TileNoise,
   TouchPad,
+  ViewModel,
   VoiceQueue,
-  WFE_COMMON_GLSL,
-  WFE_QUAD_VERT,
+  acesFilm,
+  applyEase,
+  applyWfeSignature,
+  applyWorldUVs,
+  buildDefaultGradeNode,
+  catmullRom,
   clamp,
   collectTransfers,
-  createFullscreenPass,
-  createHdrTarget,
+  createBrushGeometry,
+  createDoor,
+  createFlashlightCookie,
   createImpulse,
   createLcg,
+  createLightFixture,
+  createMaterialLibrary,
+  createProp,
   createRng,
+  createSkyDome,
+  createSwitch,
+  createWeatheringUniforms,
+  cylinderGeometry,
   damp,
   decodeBase64Sliced,
   ease,
-  expandWfeChunks,
   fillImpulse,
-  getFullscreenCamera,
-  getFullscreenGeometry,
+  filmGrain,
+  footstepPresetFor,
+  generateMaterialPixels,
+  generateSfxSamples,
   guessMime,
+  hash12,
+  lightStyleLetter,
+  linearToSrgb,
+  materialInfo,
+  meterUVs,
   mix,
   mulberry32,
+  noise1,
+  parseLightStyle,
   pickDefaultTier,
   probeCaps,
+  resolveLightStyle,
+  sampleLightStyle,
   scratch,
+  triangularDither,
+  vignette,
+  wfeOpticalGrade,
   wrapAngle
 };

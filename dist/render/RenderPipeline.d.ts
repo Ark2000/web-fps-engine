@@ -1,56 +1,143 @@
-import * as THREE from 'three';
+import * as THREE from 'three/webgpu';
 import type { Engine, System } from '../core/Engine';
 import type { QualityTier } from '../core/Quality';
 import { DynamicResolution, type DynamicResolutionOptions } from './DynamicResolution';
-import { BloomPass, type BloomOptions } from './passes/BloomPass';
-import { AOPass, type AOOptions } from './passes/AOPass';
-import { AlphaPrepass } from './passes/AlphaPrepass';
-export interface CustomPass {
-    name: string;
-    before?: 'scene' | 'bloom' | 'ao' | 'grade';
-    resize?(width: number, height: number): void;
-    render(renderer: THREE.WebGLRenderer, dt: number, elapsed: number): void;
-    dispose?(): void;
+export interface BloomConfig {
+    strength?: number;
+    radius?: number;
+    threshold?: number;
+    smoothWidth?: number;
 }
+export interface AOConfig {
+    radius?: number;
+    distanceExponent?: number;
+    thickness?: number;
+    scale?: number;
+    samples?: number;
+    resolutionScale?: number;
+}
+export interface GradeContext {
+    /** Linear HDR scene color (`vec4` texture node). */
+    color: any;
+    /** Hardware depth texture node (`float` in [0, 1]). */
+    depth: any;
+    /** Linear view-space distance from camera in world units (`float` > 0). */
+    viewDistance: any;
+    /** Normalized linear depth in [0, 1]. */
+    linearDepth: any;
+    /** Bloom contribution (`vec4`, or `vec4(0)` when bloom is disabled). */
+    bloom: any;
+    /** Ambient occlusion visibility (`float` in [0, 1], or `1.0` when AO is disabled). */
+    ao: any;
+    /** Screen UV (`vec2` in [0, 1]). */
+    uv: any;
+    /** 1 / renderSize (`uniform(vec2)`). */
+    pixel: any;
+    /** Elapsed time in seconds (`uniform(float)`). */
+    time: any;
+    /** Camera near plane (`uniform(float)`). */
+    near: any;
+    /** Camera far plane (`uniform(float)`). */
+    far: any;
+    /** Bloom strength uniform (`uniform(float)`). */
+    bloomStrength: any;
+    /** AO strength uniform (`uniform(float)`). */
+    aoStrength: any;
+    /** Exposure uniform (`uniform(float)`). */
+    exposure: any;
+    /** Vignette strength uniform (`uniform(float)`). */
+    vignetteStrength: any;
+    /** Film grain strength uniform (`uniform(float)`). */
+    grainStrength: any;
+    /** Source color grade warmth uniform (`uniform(float)`). */
+    warmth: any;
+    /** Source color grade micro-contrast uniform (`uniform(float)`). */
+    contrast: any;
+    /** Direct access to the underlying TSL scene pass node. */
+    scenePass: any;
+}
+export type GradeNodeBuilder = (ctx: GradeContext) => any;
 export interface RenderPipelineOptions {
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
-    gradeFragment: string;
-    gradeUniforms?: Record<string, THREE.IUniform>;
-    bloom?: BloomOptions | false;
-    ao?: AOOptions | false;
-    alphaPrepassLayer?: number;
+    /**
+     * Custom TSL grading function returning a final sRGB `vec4` node.
+     * Omit to use the engine's built-in Source-inspired ACES filmic grade.
+     */
+    gradeNode?: GradeNodeBuilder;
+    bloom?: BloomConfig | false;
+    ao?: AOConfig | false;
     dynamicResolution?: DynamicResolutionOptions | false;
-    /** Override probed HDR format if a game strictly needs RGBA16F or RGBA8. */
-    hdrFormat?: 'R11F_G11F_B10F' | 'RGBA16F' | 'RGBA8';
+    exposure?: number;
+    vignette?: number;
+    grain?: number;
+    warmth?: number;
+    contrast?: number;
 }
+/**
+ * WebGPU-first TSL RenderPipeline built on `THREE.RenderPipeline` (`three/webgpu`).
+ * Compiles natively to WGSL on WebGPU and falls back transparently to WebGL2.
+ * Provides HDR scene pass, Bloom, half-res GTAO, customizable TSL grading, FXAA,
+ * quality-tier live switching, and quantized dynamic resolution.
+ */
 export declare class RenderPipeline implements System {
     readonly engine: Engine;
     readonly scene: THREE.Scene;
     readonly camera: THREE.PerspectiveCamera;
-    readonly bloom: BloomPass | null;
-    readonly ao: AOPass | null;
-    readonly alphaPrepass: AlphaPrepass | null;
+    readonly pipeline: THREE.RenderPipeline;
     readonly dynRes: DynamicResolution | null;
-    readonly gradeUniforms: Record<string, THREE.IUniform>;
-    alphaPrepassEnabled: boolean;
-    private readonly bloomStart;
-    private sceneTarget;
-    private gradePass;
-    private readonly customPasses;
+    readonly uniforms: {
+        pixel: {
+            value: THREE.Vector2;
+        };
+        time: {
+            value: number;
+        };
+        near: {
+            value: number;
+        };
+        far: {
+            value: number;
+        };
+        bloomStrength: {
+            value: number;
+        };
+        aoStrength: {
+            value: number;
+        };
+        exposure: {
+            value: number;
+        };
+        vignetteStrength: {
+            value: number;
+        };
+        grainStrength: {
+            value: number;
+        };
+        warmth: {
+            value: number;
+        };
+        contrast: {
+            value: number;
+        };
+    };
+    private readonly gradeBuilder;
+    private readonly bloomCfg;
+    private readonly aoCfg;
+    private scenePass;
+    private bloomNode;
+    private aoNode;
     private width;
     private height;
     private cssWidth;
     private cssHeight;
     private userScale;
-    private readonly hdrFormat;
     constructor(engine: Engine, opts: RenderPipelineOptions);
     get renderWidth(): number;
     get renderHeight(): number;
-    get target(): THREE.WebGLRenderTarget;
-    private effectiveSamples;
     setUserScale(scale: number): void;
-    addPass(pass: CustomPass): void;
+    /** Rebuild the TSL post-processing node graph for a given quality tier. */
+    rebuildGraph(tier: QualityTier): void;
     onTier(tier: QualityTier): void;
     resize(cssWidth: number, cssHeight: number): void;
     render(dt: number, elapsed?: number): void;

@@ -24,6 +24,7 @@ export interface Scene {
 
 export interface SceneResult extends FrameStats {
   name: string
+  backend: 'webgpu' | 'webgl2' | 'unknown'
   boot: {
     domContentLoadedMs: number
     loadMs: number
@@ -131,6 +132,7 @@ export async function runBench(a: Args): Promise<BenchReport> {
       const all = await raw(page)
       const res: SceneResult = {
         name: sc.name,
+        backend: r.backend,
         ...frameStats(r),
         boot: { ...boot, readyMs },
         heapMB: Math.round((heapGc / 1048576) * 100) / 100,
@@ -144,7 +146,7 @@ export async function runBench(a: Args): Promise<BenchReport> {
       }
       report.scenes[sc.name] = res
       log(
-        `  fps ${res.fps}  p50 ${res.p50}  p95 ${res.p95}  p99 ${res.p99}  max ${res.maxMs} ms  hitches ${res.hitches}  ` +
+        `  [${res.backend}] fps ${res.fps}  p50 ${res.p50}  p95 ${res.p95}  p99 ${res.p99}  max ${res.maxMs} ms  hitches ${res.hitches}  ` +
           `draws ${res.draws.mean}  tris ${res.tris.mean}  heap ${res.heapMB} MB (slope ${res.heapSlopeKBs} KB/s, alloc ${res.allocRateKBs} KB/s)  long ${res.longTasks.count}`,
       )
       if (shots) {

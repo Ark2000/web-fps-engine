@@ -19,6 +19,11 @@ execFileSync(process.execPath, [tscJs, '--project', 'tsconfig.build.json'], {
 await build({
   entryPoints: {
     index: 'src/index.ts',
+    'scene/index': 'src/scene/index.ts',
+    'lighting/index': 'src/lighting/index.ts',
+    'motion/index': 'src/motion/index.ts',
+    'items/index': 'src/items/index.ts',
+    'library/index': 'src/library/index.ts',
     'plugins/physics/PhysicsWorld': 'src/plugins/physics/PhysicsWorld.ts',
     'plugins/ai/index': 'src/plugins/ai/index.ts',
     'qa/probe': 'src/qa/probe.ts',
@@ -28,7 +33,7 @@ await build({
   splitting: true,
   format: 'esm',
   platform: 'browser',
-  target: ['chrome104', 'safari16', 'firefox112'],
+  target: ['chrome113', 'safari17', 'firefox121'],
   external: ['three', 'three/*'],
   treeShaking: true,
 })

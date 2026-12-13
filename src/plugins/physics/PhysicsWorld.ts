@@ -1,4 +1,4 @@
-import * as THREE from 'three'
+import * as THREE from 'three/webgpu'
 import type { InstanceHandle, InstancePool } from '../../render/InstancePool'
 import { MASK_PHYSICS, SpatialWorld } from '../../world/SpatialWorld'
 

@@ -27,7 +27,7 @@ const COMMON_ARGS = [
 ]
 
 const RIG_ARGS: Record<Rig, string[]> = {
-  gpu: ['--enable-gpu', '--enable-gpu-rasterization'],
+  gpu: ['--enable-gpu', '--enable-gpu-rasterization', '--enable-unsafe-webgpu'],
   swiftshader: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 }
 

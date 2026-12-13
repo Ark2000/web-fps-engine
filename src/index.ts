@@ -1,24 +1,35 @@
 // Core
 export { Engine, type EngineOptions, type System } from './core/Engine'
 export { Loop, type LoopOptions } from './core/Loop'
-export { probeCaps, type Caps, type HdrFormat } from './core/Caps'
+export { probeCaps, type Caps, type HdrFormat, type RenderBackend } from './core/Caps'
 export { DEFAULT_TIERS, pickDefaultTier, type QualityTier } from './core/Quality'
 export { Stats, type FrameSnapshot } from './core/Stats'
-export { ContextGuard, type ContextHandlers } from './core/ContextGuard'
+export { ContextGuard, type ContextHandlers, type ContextLostInfo } from './core/ContextGuard'
 export { scratch } from './core/scratch'
 export { PI, TAU, HALF_PI, clamp, mix, damp, ease, wrapAngle, createRng, createLcg, type Rng } from './core/rng'
 
-// Rendering
-export { RenderPipeline, type RenderPipelineOptions, type CustomPass } from './render/RenderPipeline'
-export { createHdrTarget, type HdrTargetOptions } from './render/HdrTarget'
+// Rendering (WebGPU-first + TSL, auto-fallback WebGL2)
+export {
+  RenderPipeline,
+  type RenderPipelineOptions,
+  type GradeContext,
+  type GradeNodeBuilder,
+  type BloomConfig,
+  type AOConfig,
+} from './render/RenderPipeline'
 export { DynamicResolution, type DynamicResolutionOptions } from './render/DynamicResolution'
-export { createFullscreenPass, getFullscreenGeometry, getFullscreenCamera, type FullscreenPass } from './render/fullscreen'
 export { InstancePool, type InstancePoolOptions, type InstanceHandle } from './render/InstancePool'
 export { ParticlePool, type ParticlePoolOptions } from './render/Particles'
-export { BloomPass, type BloomOptions } from './render/passes/BloomPass'
-export { AOPass, type AOOptions, type AOMode, type AOBlur } from './render/passes/AOPass'
-export { AlphaPrepass } from './render/passes/AlphaPrepass'
-export { WFE_QUAD_VERT, WFE_COMMON_GLSL, expandWfeChunks } from './render/chunks/glsl'
+export {
+  acesFilm,
+  linearToSrgb,
+  hash12,
+  triangularDither,
+  filmGrain,
+  vignette,
+  wfeOpticalGrade,
+  buildDefaultGradeNode,
+} from './render/chunks/tsl'
 
 // World & Controller
 export {
@@ -67,3 +78,10 @@ export { TouchPad, type TouchPadOptions } from './ui/TouchPad'
 export { OverlayManager, type OverlayOptions, type OverlayEntry, type OverlayManagerOptions } from './ui/OverlayManager'
 export { I18n, type I18nOptions, type Dict, type Vars } from './ui/I18n'
 export { SaveStore, type SaveStoreOptions, type StorageLike } from './save/SaveStore'
+
+// Scene, Lighting, Motion, Items, Procedural Resource Library (WFE v0.2)
+export * from './scene/index'
+export * from './lighting/index'
+export * from './motion/index'
+export * from './items/index'
+export * from './library/index'

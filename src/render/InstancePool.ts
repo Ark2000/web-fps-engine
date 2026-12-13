@@ -1,4 +1,4 @@
-import * as THREE from 'three'
+import * as THREE from 'three/webgpu'
 import { scratch } from '../core/scratch'
 
 export type InstanceHandle = number

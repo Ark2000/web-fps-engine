@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import type * as THREE from 'three/webgpu';
 import { type SpatialWorld } from './SpatialWorld';
 export interface MoveInput {
     forward: number;

@@ -1,8 +1,8 @@
-import * as THREE from 'three'
-import { probeCaps, type Caps } from './Caps'
+import * as THREE from 'three/webgpu'
+import { probeCaps, type Caps, type RenderBackend } from './Caps'
 import { DEFAULT_TIERS, pickDefaultTier, type QualityTier } from './Quality'
 import { Stats } from './Stats'
-import { ContextGuard, type ContextHandlers } from './ContextGuard'
+import { ContextGuard, type ContextHandlers, type ContextLostInfo } from './ContextGuard'
 import { Loop } from './Loop'
 
 export interface System {
@@ -23,14 +23,19 @@ export interface EngineOptions {
   maxDt?: number
   fixedStep?: number
   pauseOnHidden?: boolean
-  powerPreference?: WebGLPowerPreference
+  powerPreference?: 'high-performance' | 'low-power'
   antialias?: boolean
+  /** Force WebGL2 fallback backend (default false: prefers WebGPU with automatic WebGL2 fallback). */
+  forceWebGL?: boolean
+  /** Enable multisampled default canvas / scene targets where supported. */
+  samples?: number
 }
 
 export class Engine {
   readonly canvas: HTMLCanvasElement
-  readonly renderer: THREE.WebGLRenderer
+  readonly renderer: THREE.WebGPURenderer
   readonly caps: Caps
+  readonly backend: RenderBackend
   readonly tiers: Record<string, QualityTier>
   readonly stats = new Stats(600)
   readonly marks = new Map<string, number>()
@@ -46,7 +51,7 @@ export class Engine {
 
   private constructor(
     canvas: HTMLCanvasElement,
-    renderer: THREE.WebGLRenderer,
+    renderer: THREE.WebGPURenderer,
     caps: Caps,
     tiers: Record<string, QualityTier>,
     initialTier: QualityTier,
@@ -55,6 +60,7 @@ export class Engine {
     this.canvas = canvas
     this.renderer = renderer
     this.caps = caps
+    this.backend = caps.backend
     this.tiers = tiers
     this._tier = initialTier
     this.pauseOnHidden = opts.pauseOnHidden ?? true
@@ -78,6 +84,11 @@ export class Engine {
       },
     )
 
+    // Wire WebGPU / WebGPURenderer native device loss callback.
+    renderer.onDeviceLost = (info: ContextLostInfo) => {
+      this.contextGuard.notifyLost(info)
+    }
+
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', this.handleResize)
     }
@@ -87,15 +98,16 @@ export class Engine {
   }
 
   static async create(opts: EngineOptions): Promise<Engine> {
-    const renderer = new THREE.WebGLRenderer({
+    const renderer = new THREE.WebGPURenderer({
       canvas: opts.canvas,
       alpha: false,
       antialias: opts.antialias ?? false,
-      stencil: false,
-      preserveDrawingBuffer: false,
       powerPreference: opts.powerPreference ?? 'high-performance',
+      forceWebGL: opts.forceWebGL ?? false,
+      samples: opts.samples ?? 0,
     })
-    renderer.outputColorSpace = THREE.LinearSRGBColorSpace
+    await renderer.init()
+    renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.NoToneMapping
     renderer.info.autoReset = false
 
@@ -176,12 +188,18 @@ export class Engine {
 
   async compile(scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
     this.mark('compile-start')
-    if (typeof this.renderer.compileAsync === 'function') {
-      await this.renderer.compileAsync(scene, camera)
-    } else {
-      this.renderer.compile(scene, camera)
-    }
+    await this.renderer.compileAsync(scene, camera)
     this.mark('compile-end')
+  }
+
+  /**
+   * Simulate or recover from a WebGPU device loss cleanly without page reload.
+   * Used by `wfe qa contextloss` on WebGPU and by applications handling GPU resets.
+   */
+  async simulateDeviceLoss(durationMs = 200): Promise<void> {
+    this.contextGuard.notifyLost({ api: this.backend === 'webgpu' ? 'WebGPU' : 'WebGL2', reason: 'simulated' })
+    await new Promise<void>((r) => setTimeout(r, durationMs))
+    await this.contextGuard.notifyRestored()
   }
 
   mark(name: string): void {
@@ -200,7 +218,14 @@ export class Engine {
     for (let i = 0; i < list.length; i++) list[i].late?.(dt, elapsed)
     for (let i = 0; i < list.length; i++) list[i].render?.(dt, elapsed)
     const cpuMs = performance.now() - cpuStart
-    this.stats.record(rawDtMs, cpuMs, this.renderer.info.render.calls, this.renderer.info.render.triangles)
+    const renderInfo = this.renderer.info.render as unknown as {
+      drawCalls?: number
+      calls?: number
+      triangles?: number
+    }
+    const calls = renderInfo.drawCalls ?? renderInfo.calls ?? 0
+    const tris = renderInfo.triangles ?? 0
+    this.stats.record(rawDtMs, cpuMs, calls, tris)
   }
 
   private readonly handleResize = (): void => {

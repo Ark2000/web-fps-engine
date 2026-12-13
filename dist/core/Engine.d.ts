@@ -1,5 +1,5 @@
-import * as THREE from 'three';
-import { type Caps } from './Caps';
+import * as THREE from 'three/webgpu';
+import { type Caps, type RenderBackend } from './Caps';
 import { type QualityTier } from './Quality';
 import { Stats } from './Stats';
 import { ContextGuard, type ContextHandlers } from './ContextGuard';
@@ -20,13 +20,18 @@ export interface EngineOptions {
     maxDt?: number;
     fixedStep?: number;
     pauseOnHidden?: boolean;
-    powerPreference?: WebGLPowerPreference;
+    powerPreference?: 'high-performance' | 'low-power';
     antialias?: boolean;
+    /** Force WebGL2 fallback backend (default false: prefers WebGPU with automatic WebGL2 fallback). */
+    forceWebGL?: boolean;
+    /** Enable multisampled default canvas / scene targets where supported. */
+    samples?: number;
 }
 export declare class Engine {
     readonly canvas: HTMLCanvasElement;
-    readonly renderer: THREE.WebGLRenderer;
+    readonly renderer: THREE.WebGPURenderer;
     readonly caps: Caps;
+    readonly backend: RenderBackend;
     readonly tiers: Record<string, QualityTier>;
     readonly stats: Stats;
     readonly marks: Map<string, number>;
@@ -53,6 +58,11 @@ export declare class Engine {
     onTierChange(cb: (tier: QualityTier) => void): () => void;
     onContext(h: ContextHandlers): () => void;
     compile(scene: THREE.Scene, camera: THREE.Camera): Promise<void>;
+    /**
+     * Simulate or recover from a WebGPU device loss cleanly without page reload.
+     * Used by `wfe qa contextloss` on WebGPU and by applications handling GPU resets.
+     */
+    simulateDeviceLoss(durationMs?: number): Promise<void>;
     mark(name: string): void;
     private readonly onFrame;
     private readonly handleResize;

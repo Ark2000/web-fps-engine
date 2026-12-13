@@ -1,110 +1,160 @@
-import * as THREE from 'three'
+import * as THREE from 'three/webgpu'
+import { pass, uniform, screenUV, vec2, vec3, vec4, float, clamp } from 'three/tsl'
+import { bloom } from 'three/addons/tsl/display/BloomNode.js'
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
+import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js'
 import type { Engine, System } from '../core/Engine'
 import type { QualityTier } from '../core/Quality'
-import { expandWfeChunks } from './chunks/glsl'
-import { createFullscreenPass, type FullscreenPass } from './fullscreen'
-import { createHdrTarget } from './HdrTarget'
 import { DynamicResolution, type DynamicResolutionOptions } from './DynamicResolution'
-import { BloomPass, type BloomOptions } from './passes/BloomPass'
-import { AOPass, type AOOptions } from './passes/AOPass'
-import { AlphaPrepass } from './passes/AlphaPrepass'
+import { buildDefaultGradeNode } from './chunks/tsl'
 
-export interface CustomPass {
-  name: string
-  before?: 'scene' | 'bloom' | 'ao' | 'grade'
-  resize?(width: number, height: number): void
-  render(renderer: THREE.WebGLRenderer, dt: number, elapsed: number): void
-  dispose?(): void
+export interface BloomConfig {
+  strength?: number
+  radius?: number
+  threshold?: number
+  smoothWidth?: number
 }
+
+export interface AOConfig {
+  radius?: number
+  distanceExponent?: number
+  thickness?: number
+  scale?: number
+  samples?: number
+  resolutionScale?: number
+}
+
+export interface GradeContext {
+  /** Linear HDR scene color (`vec4` texture node). */
+  color: any
+  /** Hardware depth texture node (`float` in [0, 1]). */
+  depth: any
+  /** Linear view-space distance from camera in world units (`float` > 0). */
+  viewDistance: any
+  /** Normalized linear depth in [0, 1]. */
+  linearDepth: any
+  /** Bloom contribution (`vec4`, or `vec4(0)` when bloom is disabled). */
+  bloom: any
+  /** Ambient occlusion visibility (`float` in [0, 1], or `1.0` when AO is disabled). */
+  ao: any
+  /** Screen UV (`vec2` in [0, 1]). */
+  uv: any
+  /** 1 / renderSize (`uniform(vec2)`). */
+  pixel: any
+  /** Elapsed time in seconds (`uniform(float)`). */
+  time: any
+  /** Camera near plane (`uniform(float)`). */
+  near: any
+  /** Camera far plane (`uniform(float)`). */
+  far: any
+  /** Bloom strength uniform (`uniform(float)`). */
+  bloomStrength: any
+  /** AO strength uniform (`uniform(float)`). */
+  aoStrength: any
+  /** Exposure uniform (`uniform(float)`). */
+  exposure: any
+  /** Vignette strength uniform (`uniform(float)`). */
+  vignetteStrength: any
+  /** Film grain strength uniform (`uniform(float)`). */
+  grainStrength: any
+  /** Source color grade warmth uniform (`uniform(float)`). */
+  warmth: any
+  /** Source color grade micro-contrast uniform (`uniform(float)`). */
+  contrast: any
+  /** Direct access to the underlying TSL scene pass node. */
+  scenePass: any
+}
+
+export type GradeNodeBuilder = (ctx: GradeContext) => any
 
 export interface RenderPipelineOptions {
   scene: THREE.Scene
   camera: THREE.PerspectiveCamera
-  gradeFragment: string
-  gradeUniforms?: Record<string, THREE.IUniform>
-  bloom?: BloomOptions | false
-  ao?: AOOptions | false
-  alphaPrepassLayer?: number
+  /**
+   * Custom TSL grading function returning a final sRGB `vec4` node.
+   * Omit to use the engine's built-in Source-inspired ACES filmic grade.
+   */
+  gradeNode?: GradeNodeBuilder
+  bloom?: BloomConfig | false
+  ao?: AOConfig | false
   dynamicResolution?: DynamicResolutionOptions | false
-  /** Override probed HDR format if a game strictly needs RGBA16F or RGBA8. */
-  hdrFormat?: 'R11F_G11F_B10F' | 'RGBA16F' | 'RGBA8'
+  exposure?: number
+  vignette?: number
+  grain?: number
+  warmth?: number
+  contrast?: number
 }
 
+/**
+ * WebGPU-first TSL RenderPipeline built on `THREE.RenderPipeline` (`three/webgpu`).
+ * Compiles natively to WGSL on WebGPU and falls back transparently to WebGL2.
+ * Provides HDR scene pass, Bloom, half-res GTAO, customizable TSL grading, FXAA,
+ * quality-tier live switching, and quantized dynamic resolution.
+ */
 export class RenderPipeline implements System {
   readonly engine: Engine
   readonly scene: THREE.Scene
   readonly camera: THREE.PerspectiveCamera
-  readonly bloom: BloomPass | null
-  readonly ao: AOPass | null
-  readonly alphaPrepass: AlphaPrepass | null
+  readonly pipeline: THREE.RenderPipeline
   readonly dynRes: DynamicResolution | null
-  readonly gradeUniforms: Record<string, THREE.IUniform>
 
-  alphaPrepassEnabled = true
-  private readonly bloomStart: number
-  private sceneTarget: THREE.WebGLRenderTarget
-  private gradePass: FullscreenPass
-  private readonly customPasses: CustomPass[] = []
+  readonly uniforms: {
+    pixel: { value: THREE.Vector2 }
+    time: { value: number }
+    near: { value: number }
+    far: { value: number }
+    bloomStrength: { value: number }
+    aoStrength: { value: number }
+    exposure: { value: number }
+    vignetteStrength: { value: number }
+    grainStrength: { value: number }
+    warmth: { value: number }
+    contrast: { value: number }
+  }
+
+  private readonly gradeBuilder: GradeNodeBuilder
+  private readonly bloomCfg: BloomConfig | false
+  private readonly aoCfg: AOConfig | false
+  private scenePass: any
+  private bloomNode: any = null
+  private aoNode: any = null
   private width = 1
   private height = 1
   private cssWidth = 1
   private cssHeight = 1
   private userScale = 1
-  private readonly hdrFormat: 'R11F_G11F_B10F' | 'RGBA16F' | 'RGBA8'
 
   constructor(engine: Engine, opts: RenderPipelineOptions) {
     this.engine = engine
     this.scene = opts.scene
     this.camera = opts.camera
-    this.hdrFormat = opts.hdrFormat ?? engine.caps.hdrFormat
-
-    const samples = this.effectiveSamples(engine.tier)
-    this.sceneTarget = createHdrTarget(16, 16, {
-      depth: true,
-      samples,
-      format: this.hdrFormat,
-    })
-
-    this.bloomStart = opts.bloom && typeof opts.bloom === 'object' ? (opts.bloom.start ?? 1) : 1
-    this.bloom =
-      opts.bloom === false
-        ? null
-        : new BloomPass({
-            levels: engine.tier.bloomLevels,
-            format: this.hdrFormat,
-            ...opts.bloom,
-          })
-
-    this.ao =
-      opts.ao === false
-        ? null
-        : new AOPass({
-            mode: engine.tier.ao,
-            ...opts.ao,
-          })
-
-    this.alphaPrepass =
-      opts.alphaPrepassLayer !== undefined ? new AlphaPrepass(opts.alphaPrepassLayer) : null
-
+    this.bloomCfg = opts.bloom === undefined ? {} : opts.bloom
+    this.aoCfg = opts.ao === undefined ? {} : opts.ao
+    this.gradeBuilder = opts.gradeNode ?? ((ctx) => buildDefaultGradeNode(ctx))
     this.dynRes =
       opts.dynamicResolution === false ? null : new DynamicResolution(opts.dynamicResolution)
 
-    this.gradeUniforms = {
-      tScene: { value: this.sceneTarget.texture },
-      tDepth: { value: this.sceneTarget.depthTexture },
-      tBloom: { value: this.bloom ? this.bloom.texture : null },
-      tAO: { value: this.ao ? this.ao.texture : null },
-      uPixel: { value: new THREE.Vector2(1, 1) },
-      uNearFar: { value: new THREE.Vector2(this.camera.near, this.camera.far) },
-      uInvProj: { value: this.camera.projectionMatrixInverse },
-      uTime: { value: 0 },
-      uFxaa: { value: engine.tier.aa === 'fxaa' ? 1 : 0 },
-      uBloomStrength: { value: this.bloom ? this.bloom.strength : 0 },
-      uAOStrength: { value: engine.tier.ao === 'off' ? 0 : 1 },
-      ...(opts.gradeUniforms ?? {}),
+    const bloomOn = this.bloomCfg !== false && engine.tier.bloomLevels > 0
+    const aoOn = this.aoCfg !== false && engine.tier.ao !== 'off'
+
+    this.uniforms = {
+      pixel: uniform(new THREE.Vector2(1 / 1280, 1 / 720)),
+      time: uniform(0),
+      near: uniform(this.camera.near),
+      far: uniform(this.camera.far),
+      bloomStrength: uniform(bloomOn ? (typeof this.bloomCfg === 'object' ? (this.bloomCfg.strength ?? 0.35) : 0.35) : 0),
+      aoStrength: uniform(aoOn ? 1 : 0),
+      exposure: uniform(opts.exposure ?? 1.0),
+      vignetteStrength: uniform(opts.vignette ?? 0.28),
+      grainStrength: uniform(opts.grain ?? 0.018),
+      warmth: uniform(opts.warmth ?? 0.35),
+      contrast: uniform(opts.contrast ?? 0.12),
     }
 
-    this.gradePass = createFullscreenPass(expandWfeChunks(opts.gradeFragment), this.gradeUniforms)
+    this.pipeline = new THREE.RenderPipeline(engine.renderer)
+    // Our grade node outputs display-referred sRGB so FXAA runs post-tonemap cleanly.
+    this.pipeline.outputColorTransform = false
+    this.rebuildGraph(engine.tier)
 
     const w = typeof window !== 'undefined' ? window.innerWidth : 1280
     const h = typeof window !== 'undefined' ? window.innerHeight : 720
@@ -119,46 +169,86 @@ export class RenderPipeline implements System {
     return this.height
   }
 
-  get target(): THREE.WebGLRenderTarget {
-    return this.sceneTarget
-  }
-
-  private effectiveSamples(tier: QualityTier): number {
-    if (this.engine.caps.software || tier.msaa === 0) return 0
-    return Math.min(tier.msaa, this.engine.caps.maxSamples)
-  }
-
   setUserScale(scale: number): void {
     this.userScale = Math.max(0.5, Math.min(1.5, scale))
     this.resize(this.cssWidth, this.cssHeight)
   }
 
-  addPass(pass: CustomPass): void {
-    this.customPasses.push(pass)
-    pass.resize?.(this.width, this.height)
+  /** Rebuild the TSL post-processing node graph for a given quality tier. */
+  rebuildGraph(tier: QualityTier): void {
+    this.scenePass = pass(this.scene, this.camera)
+    const sceneColor = this.scenePass.getTextureNode('output')
+    const sceneDepth = this.scenePass.getTextureNode('depth')
+    const viewDistance = this.scenePass.getViewZNode().negate()
+    const linearDepth = this.scenePass.getLinearDepthNode()
+
+    const useBloom = this.bloomCfg !== false && tier.bloomLevels > 0
+    let bloomOut: any = vec4(0.0, 0.0, 0.0, 0.0)
+    if (useBloom) {
+      const cfg = typeof this.bloomCfg === 'object' ? this.bloomCfg : {}
+      const strength = cfg.strength ?? 0.35
+      const radius = cfg.radius ?? 0.45
+      const threshold = cfg.threshold ?? 0.9
+      this.bloomNode = bloom(sceneColor, 1.0, radius, threshold)
+      if (cfg.smoothWidth !== undefined && this.bloomNode.smoothWidth) {
+        this.bloomNode.smoothWidth.value = cfg.smoothWidth
+      }
+      this.uniforms.bloomStrength.value = strength
+      bloomOut = this.bloomNode
+    } else {
+      this.bloomNode = null
+      this.uniforms.bloomStrength.value = 0
+    }
+
+    const useAO = this.aoCfg !== false && tier.ao !== 'off'
+    let aoOut: any = float(1.0)
+    if (useAO) {
+      const cfg = typeof this.aoCfg === 'object' ? this.aoCfg : {}
+      // Reconstructs view normals from depth automatically (no extra MRT G-buffer pass needed).
+      this.aoNode = gtao(sceneDepth, null as any, this.camera)
+      this.aoNode.resolutionScale = cfg.resolutionScale ?? (tier.ao === 'full' ? 1.0 : 0.5)
+      if (cfg.radius !== undefined) this.aoNode.radius.value = cfg.radius
+      if (cfg.distanceExponent !== undefined) this.aoNode.distanceExponent.value = cfg.distanceExponent
+      if (cfg.thickness !== undefined) this.aoNode.thickness.value = cfg.thickness
+      if (cfg.scale !== undefined) this.aoNode.scale.value = cfg.scale
+      if (cfg.samples !== undefined) this.aoNode.samples.value = cfg.samples
+      else this.aoNode.samples.value = tier.ao === 'full' ? 12 : 8
+      this.uniforms.aoStrength.value = 1
+      aoOut = clamp(this.aoNode.getTextureNode().r, 0.0, 1.0)
+    } else {
+      this.aoNode = null
+      this.uniforms.aoStrength.value = 0
+    }
+
+    const ctx: GradeContext = {
+      color: sceneColor,
+      depth: sceneDepth,
+      viewDistance,
+      linearDepth,
+      bloom: bloomOut,
+      ao: aoOut,
+      uv: screenUV,
+      pixel: this.uniforms.pixel,
+      time: this.uniforms.time,
+      near: this.uniforms.near,
+      far: this.uniforms.far,
+      bloomStrength: this.uniforms.bloomStrength,
+      aoStrength: this.uniforms.aoStrength,
+      exposure: this.uniforms.exposure,
+      vignetteStrength: this.uniforms.vignetteStrength,
+      grainStrength: this.uniforms.grainStrength,
+      warmth: this.uniforms.warmth,
+      contrast: this.uniforms.contrast,
+      scenePass: this.scenePass,
+    }
+
+    const graded = this.gradeBuilder(ctx)
+    this.pipeline.outputNode = tier.aa === 'fxaa' ? fxaa(graded) : graded
+    this.pipeline.needsUpdate = true
   }
 
   onTier(tier: QualityTier): void {
-    const samples = this.effectiveSamples(tier)
-    if (this.sceneTarget.samples !== samples) {
-      this.sceneTarget.dispose()
-      this.sceneTarget = createHdrTarget(this.width, this.height, {
-        depth: true,
-        samples,
-        format: this.hdrFormat,
-      })
-      this.gradeUniforms.tScene.value = this.sceneTarget.texture
-      this.gradeUniforms.tDepth.value = this.sceneTarget.depthTexture
-    }
-    this.gradeUniforms.uFxaa.value = tier.aa === 'fxaa' ? 1 : 0
-    this.gradeUniforms.uAOStrength.value = tier.ao === 'off' ? 0 : 1
-    this.bloom?.configure(tier.bloomLevels, this.bloomStart, this.width, this.height, this.hdrFormat)
-    if (this.bloom) {
-      this.gradeUniforms.tBloom.value = this.bloom.texture
-      this.gradeUniforms.uBloomStrength.value = this.bloom.strength
-    }
-    this.ao?.setMode(tier.ao, this.width, this.height)
-    if (this.ao) this.gradeUniforms.tAO.value = this.ao.texture
+    this.rebuildGraph(tier)
     this.dynRes?.reset()
     this.resize(this.cssWidth, this.cssHeight)
   }
@@ -176,87 +266,27 @@ export class RenderPipeline implements System {
 
     this.width = w
     this.height = h
+    this.engine.renderer.setPixelRatio(1)
     this.engine.renderer.setSize(w, h, false)
     this.camera.aspect = this.cssWidth / this.cssHeight
     this.camera.updateProjectionMatrix()
 
-    this.sceneTarget.setSize(w, h)
-    this.bloom?.resize(w, h)
-    this.ao?.resize(w, h)
-    this.gradeUniforms.uPixel.value.set(1 / w, 1 / h)
-    this.gradeUniforms.uNearFar.value.set(this.camera.near, this.camera.far)
-
-    for (let i = 0; i < this.customPasses.length; i++) {
-      this.customPasses[i].resize?.(w, h)
-    }
+    this.uniforms.pixel.value.set(1 / w, 1 / h)
+    this.uniforms.near.value = this.camera.near
+    this.uniforms.far.value = this.camera.far
   }
 
   render(dt: number, elapsed = 0): void {
-    const renderer = this.engine.renderer
     if (this.dynRes?.update(dt, this.engine.stats)) {
       this.resize(this.cssWidth, this.cssHeight)
     }
-
-    for (let i = 0; i < this.customPasses.length; i++) {
-      if (this.customPasses[i].before === 'scene') {
-        this.customPasses[i].render(renderer, dt, elapsed)
-      }
-    }
-
-    // Main scene pass
-    renderer.setRenderTarget(this.sceneTarget)
-    renderer.clear()
-    if (this.alphaPrepass && this.alphaPrepassEnabled) {
-      const prevMask = this.camera.layers.mask
-      this.camera.layers.disable(this.alphaPrepass.layer)
-      renderer.render(this.scene, this.camera)
-      this.camera.layers.mask = prevMask
-      this.alphaPrepass.render(renderer, this.scene, this.camera)
-    } else if (this.alphaPrepass) {
-      const prevMask = this.camera.layers.mask
-      this.camera.layers.enable(this.alphaPrepass.layer)
-      renderer.render(this.scene, this.camera)
-      this.camera.layers.mask = prevMask
-    } else {
-      renderer.render(this.scene, this.camera)
-    }
-
-    for (let i = 0; i < this.customPasses.length; i++) {
-      if (this.customPasses[i].before === 'bloom') {
-        this.customPasses[i].render(renderer, dt, elapsed)
-      }
-    }
-
-    if (this.bloom) {
-      this.bloom.render(renderer, this.sceneTarget)
-      this.gradeUniforms.tBloom.value = this.bloom.texture
-    }
-
-    if (this.ao && this.sceneTarget.depthTexture) {
-      this.ao.render(renderer, this.sceneTarget.depthTexture, this.camera.near, this.camera.far)
-      this.gradeUniforms.tAO.value = this.ao.texture
-    }
-
-    for (let i = 0; i < this.customPasses.length; i++) {
-      const b = this.customPasses[i].before
-      if (b === 'ao' || b === 'grade' || b === undefined) {
-        this.customPasses[i].render(renderer, dt, elapsed)
-      }
-    }
-
-    this.gradeUniforms.uTime.value = elapsed
-    this.gradeUniforms.uNearFar.value.set(this.camera.near, this.camera.far)
-    this.gradePass.render(renderer, null)
+    this.uniforms.time.value = elapsed
+    this.uniforms.near.value = this.camera.near
+    this.uniforms.far.value = this.camera.far
+    this.pipeline.render()
   }
 
   dispose(): void {
-    this.sceneTarget.dispose()
-    this.bloom?.dispose()
-    this.ao?.dispose()
-    this.gradePass.dispose()
-    for (let i = 0; i < this.customPasses.length; i++) {
-      this.customPasses[i].dispose?.()
-    }
-    this.customPasses.length = 0
+    this.pipeline.dispose()
   }
 }

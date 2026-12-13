@@ -1,4 +1,4 @@
-import type * as THREE from 'three'
+import type * as THREE from 'three/webgpu'
 import { clamp, damp } from '../core/rng'
 import { MASK_SOLID, type SpatialWorld } from './SpatialWorld'
 

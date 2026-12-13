@@ -1,7 +1,7 @@
 {
   "name": "web-fps-engine",
-  "version": "0.1.3",
-  "description": "High-performance WebGL2 first-person puzzle & exploration game framework",
+  "version": "0.2.0",
+  "description": "WebGPU-first first-person puzzle & exploration game engine with TSL shaders, scene/lighting/motion/item subsystems, and procedural resource libraries",
   "type": "module",
   "sideEffects": false,
   "bin": {
@@ -11,6 +11,26 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./scene": {
+      "types": "./dist/scene/index.d.ts",
+      "default": "./dist/scene/index.js"
+    },
+    "./lighting": {
+      "types": "./dist/lighting/index.d.ts",
+      "default": "./dist/lighting/index.js"
+    },
+    "./motion": {
+      "types": "./dist/motion/index.d.ts",
+      "default": "./dist/motion/index.js"
+    },
+    "./items": {
+      "types": "./dist/items/index.d.ts",
+      "default": "./dist/items/index.js"
+    },
+    "./library": {
+      "types": "./dist/library/index.d.ts",
+      "default": "./dist/library/index.js"
     },
     "./physics": {
       "types": "./dist/plugins/physics/PhysicsWorld.d.ts",
