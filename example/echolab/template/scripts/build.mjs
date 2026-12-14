@@ -45,6 +45,23 @@ const result = await build({
   define: { __QA__: String(qa) },
   plugins: [
     {
+      name: 'legacy-android-wgsl',
+      setup(ctx) {
+        ctx.onLoad({ filter: /three\.webgpu\.js$/ }, async ({ path }) => {
+          // Chrome 127 predates WebGPU compatibility mode. Its depth loads
+          // already return scalars and it only accepts the original flat syntax.
+          const source = await fs.readFile(path, 'utf8')
+          const contents = source
+            .replaceAll('@interpolate(flat, either)', '@interpolate(flat)')
+            .replace(
+              "this.compatibilityMode = ! device.features.has( 'core-features-and-limits' );",
+              "this.compatibilityMode = !device.features.has('core-features-and-limits') && !/Android.*Chrome\\/12[1-9]\\./.test(navigator.userAgent);",
+            )
+          return { contents, loader: 'js' }
+        })
+      },
+    },
+    {
       name: 'embed-plates',
       setup(ctx) {
         ctx.onLoad({ filter: /\.png$/ }, async (args) => ({
