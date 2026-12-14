@@ -36,6 +36,7 @@ const columns = [
   'heapBytes',
   'audioVoices',
   'audioMs',
+  'readbackWaitMs',
 ] as const
 export type Metric = (typeof columns)[number]
 export interface Distribution {
@@ -75,6 +76,8 @@ export function distribution(data: Float64Array): Distribution | null {
 
 export interface FrameInfo {
   frameMs: number
+  /** Wall time spent awaiting GPU readbacks in this interval, including host scheduling. */
+  readbackWaitMs?: number
   mainMs: number
   simulationMs: number
   physicsMs: number
@@ -119,6 +122,7 @@ export class FrameTrace {
     const s = submission.stream
     const values: Record<Metric, number | null> = {
       ...host,
+      readbackWaitMs: host.readbackWaitMs ?? null,
       visibilityMs: s.visibilityMs,
       preparationMs: submission.prepMs,
       gpuMs: gpu.gpuMs,

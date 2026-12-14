@@ -4,6 +4,7 @@
 @group(0) @binding(4) var linearFilter: sampler;
 @group(0) @binding(5) var bloom: texture_2d<f32>;
 override REFLECTION_STEPS: u32 = 0u;
+const MIN_REFLECTION = 0.02;
 
 fn texel(uv:vec2f)->vec3f {return textureSampleLevel(hdr,linearFilter,uv,0.).rgb;}
 fn luminance(v:vec3f)->f32 {return dot(v,vec3f(0.299,0.587,0.114));}
@@ -35,9 +36,22 @@ fn filtered(uv:vec2f,dx:vec2f,center:vec3f)->vec3f {
   let alt=(texel(uv+offset)+texel(uv-offset))*0.5;
   return mix(center,alt,0.66);
 }
-fn ssr(origin:vec3f,normal:vec3f,initial:vec3f,strength:f32)->vec3f {
+fn ssr(pixel:vec2i,eyeDir:vec3f,d:f32,inv:vec2f,initial:vec3f,strength:f32)->vec3f {
+  // Reconstruct the quad normal from the same three pixels on every backend.
+  // Implicit derivatives can lose neighbors when only part of a quad runs SSR.
+  let base=pixel & vec2i(-2);
+  let pitch=2.*vec2f(view.rightTan.w,-view.upTan.w)*inv;
+  let v=vec3f(eyeDir.xy-pitch*vec2f(pixel-base),1.);
+  let corner=v*depthAt(base);
+  let dx=(v+vec3f(pitch.x,0.,0.))*depthAt(base+vec2i(1,0))-corner;
+  let dy=(v+vec3f(0.,pitch.y,0.))*depthAt(base+vec2i(0,1))-corner;
+  let normal=normalize(cross(dx,dy)+vec3f(0.,0.,-1e-10));
+  let origin=eyeDir*d;
   let ray=reflect(normalize(origin),normal);
   if (ray.z<0.04) {return initial;}
+  // Blend the probe and screen-space reflections by reflective material coverage.
+  let weights=textureGather(3,hdr,linearFilter,(vec2f(base)+1.)*inv);
+  let coverage=dot(select(vec4f(0.),vec4f(1.),weights>vec4f(MIN_REFLECTION)),vec4f(0.25));
   var previous=0.;
   for (var i=1u;i<=REFLECTION_STEPS;i++) {
     let f=f32(i)/f32(REFLECTION_STEPS);
@@ -49,7 +63,7 @@ fn ssr(origin:vec3f,normal:vec3f,initial:vec3f,strength:f32)->vec3f {
     if (hit>0. && hit<0.19+dist-previous) {
       let p=abs(uv*2.-1.);
       let confidence=(1.-smoothstep(0.75,1.,max(p.x,p.y)))*(1.-f*0.57);
-      return mix(initial,texel(uv),confidence*strength);
+      return mix(initial,texel(uv),confidence*strength*coverage);
     }
     previous=dist;
   }
@@ -95,12 +109,9 @@ fn shafts(world:vec3f,ray:vec3f)->vec3f {
   let d=depthAt(p);
   let xy=(in.uv*2.-1.)*vec2f(view.rightTan.w,-view.upTan.w);
   let eyeDir=vec3f(xy,1.);
-  let camera=eyeDir*d;
-  let norm=cross(dpdx(camera),dpdy(camera));
-  let normal=normalize(norm+vec3f(0.,0.,-1e-10));
   let world=view.eyeTime.xyz+(view.forwardNear.xyz+xy.x*view.rightTan.xyz+xy.y*view.upTan.xyz)*d;
   var color=filtered(in.uv,inv,raw.rgb);
-  if (REFLECTION_STEPS>0u && raw.a>0.02 && d<58.) { color=ssr(camera,normal,color,raw.a); }
+  if (REFLECTION_STEPS>0u && raw.a>MIN_REFLECTION && d<58.) { color=ssr(p,eyeDir,d,inv,color,raw.a); }
   color*=occlusion(d,p);
   let glass=textureLoad(optical,p,0);
   color=mix(color,glass.rgb/max(0.0001,glass.a),1.-exp(-glass.a));

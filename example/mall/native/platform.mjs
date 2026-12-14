@@ -4,6 +4,7 @@ import { Worker } from 'node:worker_threads'
 import { deflateSync } from 'node:zlib'
 import { writeFileSync } from 'node:fs'
 import dawn from '@kmamal/gpu'
+import { acquireFrameTimer } from './timer.mjs'
 
 function chunk(tag, bytes) {
   const b = Buffer.alloc(bytes.length + 12)
@@ -56,11 +57,31 @@ export function saveShot(rgba, width, height, path) {
 }
 
 export async function nativeSession(app, settings, workerSource) {
+  const timer = await acquireFrameTimer()
+  try {
+    const session = await createSession(app, settings, workerSource, timer.info)
+    const close = session.dispose
+    let closed = false
+    session.dispose = () => {
+      if (closed) return
+      closed = true
+      try {
+        close()
+      } finally {
+        timer.release()
+      }
+    }
+    return session
+  } catch (error) {
+    timer.release()
+    throw error
+  }
+}
+
+async function createSession(app, settings, workerSource, timer) {
   const { profile, interactive, occlusion = true } = settings
   const { width, height } = app.THRESHOLDS[profile]
-  // SDL initializes the process timer on Windows. Without it, Dawn's asynchronous readback
-  // callbacks can arrive in ~15.6 ms batches even when the GPU finishes in a few milliseconds.
-  const sdl = interactive || process.platform === 'win32' ? (await import('@kmamal/sdl')).default : undefined
+  const sdl = interactive ? (await import('@kmamal/sdl')).default : undefined
   const backend =
     settings.backend ?? (process.platform === 'win32' ? 'd3d12' : process.platform === 'darwin' ? 'metal' : 'vulkan')
   if (!['d3d12', 'vulkan', 'metal'].includes(backend)) throw new Error('Select d3d12, vulkan or metal')
@@ -130,6 +151,7 @@ export async function nativeSession(app, settings, workerSource) {
         cpu: cpus()[0]?.model ?? null,
         threads: cpus().length,
         mobile: false,
+        ...(timer && { timer }),
       },
       device: caps,
       mode: interactive ? 'presented' : 'throughput',

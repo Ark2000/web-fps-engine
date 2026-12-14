@@ -13,7 +13,14 @@ export interface SampleMemory {
 export interface Host {
   backend: string
   machine: string
-  system?: { os: string; version: string; cpu: string | null; threads: number; mobile: boolean }
+  system?: {
+    os: string
+    version: string
+    cpu: string | null
+    threads: number
+    mobile: boolean
+    timer?: { requestedMs: number; resolutionPolicy: 'system' | 'honor' }
+  }
   device: GpuCaps
   mode: 'throughput' | 'presented'
   output(): GPUTextureView
@@ -114,6 +121,7 @@ export async function measure(host: Host, renderer: SceneRenderer, mall: Mall, r
       host.present?.()
       const hostData: FrameInfo = {
         frameMs: 0,
+        readbackWaitMs: 0,
         mainMs: performance.now() - now,
         simulationMs: sim,
         physicsMs: state.physicsMs,
@@ -131,15 +139,20 @@ export async function measure(host: Host, renderer: SceneRenderer, mall: Mall, r
           () => {},
         )
       if (prev) {
+        // We await the previous submission while the current frame's clock is running.
+        const waitStart = performance.now()
         const gpu = await prev.submission.ready
+        hostData.readbackWaitMs = performance.now() - waitStart
         trace.record(prev.host, prev.submission, gpu)
       }
       prev = { host: hostData, submission, phase, start: now }
       if (host.next) await host.next()
     }
     if (!prev) throw new Error('No completed frames')
+    const drainStart = performance.now()
     const gpu = await prev.submission.ready
     const finish = performance.now()
+    prev.host.readbackWaitMs = (prev.host.readbackWaitMs ?? 0) + (finish - drainStart)
     prev.host.frameMs = finish - prev.start
     trace.record(prev.host, prev.submission, gpu)
     host.health?.()
@@ -302,6 +315,10 @@ export function pairReports(native: Report, web: Report) {
   }
   return {
     cache: native.cache,
+    nativeFps: native.summary.fps,
+    webFps: web.summary.fps,
+    nativeP99Ms: native.summary.metrics.frameMs!.p99,
+    webP99Ms: web.summary.metrics.frameMs!.p99,
     nativeScore: native.acceptance.score,
     webScore: web.acceptance.score,
     webToNativeFpsPercent: round((web.summary.fps / native.summary.fps) * 100),

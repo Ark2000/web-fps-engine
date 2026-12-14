@@ -103,6 +103,14 @@ export function checkCapture(scene, r) {
       t.mean > 0 && ordered(t) && x.over50ms >= 0 && x.over50ms <= x.frames && (t.max >= 50 || x.over50ms === 0),
       label + ' frame times',
     )
+    if ('readbackWaitMs' in z) {
+      const wait = z.readbackWaitMs
+      check(
+        ordered(wait) && wait.samples === x.frames && wait.p50 >= 0 && wait.mean >= 0 &&
+          wait.mean <= t.mean + 0.0001 && wait.max <= t.max + 0.0001,
+        label + ' readback wait',
+      )
+    }
     check(
       near(z.candidates.mean, z.visible.mean + z.culled.mean) && z.visible.mean > 0 && z.missingInstances.max === 0,
       label + ' visibility',

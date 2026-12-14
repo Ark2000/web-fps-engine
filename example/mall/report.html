@@ -202,9 +202,13 @@
       <p>同一配置下取各次运行的中位数。超 50 ms 帧数为合计，最长帧取最大值。目标为项目预设。</p>
     </header>
     <section>
+      <div id="comparison" hidden>
+        <h2>Native 与 Web 同画质对照</h2>
+        <div class="scroll" id="pair"></div>
+        <p>同机、同分辨率、同画质、同缓存状态逐轮配对。每列取中位数，吞吐比按每轮 Web FPS ÷ Native FPS 计算。</p>
+      </div>
       <h2>整程结果</h2>
       <div class="scroll" id="overall"></div>
-      <p id="pair"></p>
     </section>
     <section>
       <label for="group">选择记录　</label
@@ -219,7 +223,7 @@
     <section>
       <h2>各阶段开销与工作量</h2>
       <div id="phases" class="scroll"></div>
-      <p>主线程与 GPU 可重叠。每帧三角形含结构深度、阴影、着色及全屏处理。显存按引擎分配的资源字节统计。</p>
+      <p>回读等待包含 GPU 完成和宿主唤醒时间，与 GPU 时间可重叠。每帧三角形含结构深度、阴影、着色及全屏处理。显存按引擎分配的资源字节统计。</p>
     </section>
     <section>
       <h2>逐次运行</h2>
@@ -278,23 +282,26 @@
               : '诊断',
         ]),
       )
-      $('pair').textContent = data.pairs
-        .map(
-          (p) =>
-            p.machine +
-            ' ' +
-            cache(p) +
-            ' · ' +
-            p.web +
-            ' / ' +
-            p.native +
-            ' 吞吐比 ' +
-            num(p.webToNativeFpsPercent, 1) +
-            '%　P99 差值 ' +
-            num(p.p99DeltaMs) +
-            ' ms',
+      if (data.pairs.length) {
+        $('comparison').hidden = false
+        table(
+          'pair',
+          ['机器 / 缓存', '分辨率', 'Native FPS', 'Web FPS', 'Web / Native', 'Native P99 ms', 'Web P99 ms', '配对数'],
+          data.pairs
+            .slice()
+            .sort((a, b) => b.cache.localeCompare(a.cache) || a.machine.localeCompare(b.machine) || b.width - a.width)
+            .map((p) => [
+              p.machine + '　' + cache(p),
+              p.width + ' × ' + p.height,
+              num(p.nativeFps),
+              num(p.webFps),
+              num(p.webToNativeFpsPercent, 1) + '%',
+              num(p.nativeP99Ms),
+              num(p.webP99Ms),
+              p.pairs,
+            ]),
         )
-        .join('　|　')
+      }
       data.groups.forEach((g, i) => $('group').add(new Option(title(g), i)))
       $('group').selectedIndex = Math.max(
         0,
@@ -306,6 +313,8 @@
         ['fps', '平均帧率', 'FPS'],
         ['gpu', 'GPU 时间', 'ms'],
         ['main', '主线程', 'ms'],
+        ['readbackWait', '回读等待', 'ms'],
+        ['readbackWaitP99', '回读等待 P99', 'ms'],
         ['visible', '可见实例', ''],
         ['triangles', '提交三角形', ''],
       ]
@@ -375,6 +384,7 @@
             'P99',
             'P99.9',
             '主线程',
+            '回读等待',
             'GPU',
             '模拟',
             '可见性',
@@ -388,9 +398,8 @@
             p
               ? [
                   p.id + ' ' + phases[i],
-                  ...[p.fps, p.p50, p.p95, p.p99, p.p999, p.main, p.gpu, p.simulation, p.visibility, p.prep].map((v) =>
-                    num(v),
-                  ),
+                  ...[p.fps, p.p50, p.p95, p.p99, p.p999, p.main, p.readbackWait, p.gpu, p.simulation, p.visibility, p.prep]
+                    .map((v) => num(v)),
                   num(p.visible, 0),
                   num(p.triangles, 0),
                   num(p.draws, 1),

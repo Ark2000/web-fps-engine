@@ -124,6 +124,14 @@ test('Integrity checks preserve valid performance misses and flag broken samples
   r.phases.B01.metrics.earlyDepthTriangles = { mean: 130, max: 140 }
   assert.ok(checkCapture(scene, r).includes('B01 depth accounting'))
   delete r.phases.B01.metrics.earlyDepthTriangles
+  const phase = r.phases.B01.metrics
+  phase.readbackWaitMs = { ...phase.frameMs, mean: 4, p50: 3 }
+  assert.deepEqual(checkCapture(scene, r), [])
+  phase.readbackWaitMs.samples--
+  assert.ok(checkCapture(scene, r).includes('B01 readback wait'))
+  phase.readbackWaitMs = { ...phase.frameMs, max: 32 }
+  assert.ok(checkCapture(scene, r).includes('B01 readback wait'))
+  delete phase.readbackWaitMs
   assert.equal(rows(r).length, 9)
   r.phases.B04.metrics.visible.mean = 120
   r.phases.B07.metrics.activeBodies.max = 9

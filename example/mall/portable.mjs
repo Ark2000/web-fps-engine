@@ -55,6 +55,7 @@ export async function portable(data, values) {
     'visual-regression.mjs',
     'visual-regression.html',
     'native/platform.mjs',
+    'native/timer.mjs',
     'native/play.mjs',
     'tests/escape.jsonl',
     'contract.json',
@@ -77,6 +78,12 @@ export async function portable(data, values) {
       copy(path.join(base, 'native', name, resource), name + '/' + resource)
     }
   }
+  for (const item of ['package.json', 'LICENSE.txt', 'index.js', 'src/koffi/index.js', 'src/koffi/src/static.js']) {
+    const name = 'node_modules/koffi/' + item
+    copy(path.join(base, 'native', name), name)
+  }
+  const timerBinding = 'node_modules/@koromix/koffi-win32-x64'
+  copy(path.join(base, 'native', timerBinding), timerBinding)
   copy(path.join(root, 'node_modules/playwright-core'), 'node_modules/playwright-core')
   for (const [src, dest] of [
     ['LICENSE', 'engine'],

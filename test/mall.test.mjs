@@ -246,6 +246,7 @@ test('Measured frame pacing is time-weighted, nearest-rank and explicit about un
     trace.record(
       {
         frameMs: ms,
+        readbackWaitMs: ms - 2,
         mainMs: 2,
         simulationMs: 0.2,
         physicsMs: 0,
@@ -263,6 +264,8 @@ test('Measured frame pacing is time-weighted, nearest-rank and explicit about un
   const summary = trace.summarize()
   assert.equal(summary.fps, 50)
   assert.equal(summary.metrics.frameMs.p50, 10)
+  assert.equal(summary.metrics.readbackWaitMs.p50, 8)
+  assert.equal(summary.metrics.readbackWaitMs.samples, trace.count)
   assert.equal(summary.metrics.frameMs.p999, 51)
   assert.equal(summary.metrics.culled.mean, 60)
   assert.equal(summary.over50ms, 1)
@@ -292,7 +295,9 @@ test('Efficiency rejects changes to quality, GPU vendor, cache, machine and scen
   })
   const n = fixture('nativeStandard'),
     w = fixture('webCompatible')
-  assert.equal(api.pairReports(n, w).webToNativeFpsPercent, 75)
+  const pair = api.pairReports(n, w)
+  assert.equal(pair.webToNativeFpsPercent, 75)
+  assert.deepEqual([pair.nativeFps, pair.webFps, pair.nativeP99Ms, pair.webP99Ms], [120, 90, 12, 12])
   for (const change of [
     { workload: 'two' },
     { cache: 'cold' },

@@ -3,7 +3,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { json, out, sha256 } from './build.mjs'
-import { browserQA, buildWeb } from './browser.mjs'
+import { browserQA, buildWeb, checkWebAdapter } from './browser.mjs'
 import { nativeSession, saveShot } from './native/platform.mjs'
 import { imageDelta, poses } from './visual-regression.mjs'
 
@@ -71,11 +71,18 @@ export async function parity(data, values) {
       await page.waitForFunction(() => window.__mall?.ready || window.__mall?.error, null, { timeout: 60000 })
       const info = await page.evaluate(() => ({ error: window.__mall.error, caps: window.__mall.caps }))
       if (info.error) throw new Error(info.error)
+      checkWebAdapter(info.caps, values['expect-gpu'])
       for (const [i, time] of times.entries()) {
         const { pixels, stats } = await page.evaluate((time) => window.__mall.capture(time), time)
         const shot = shots[i]
         shot.visibleWeb = stats.visible
-        shot.web = imageDelta(reference[i], Buffer.from(pixels, 'base64'))
+        const rgba = Buffer.from(pixels, 'base64')
+        shot.web = imageDelta(reference[i], rgba)
+        if (!shot.web.pass) {
+          const debug = path.join(dir, 'web')
+          fs.mkdirSync(debug, { recursive: true })
+          saveShot(rgba, width, height, path.join(debug, 'B0' + (api.phaseAt(time) + 1) + '-' + time + 's.png'))
+        }
         console.log(
           time,
           shot.visible,

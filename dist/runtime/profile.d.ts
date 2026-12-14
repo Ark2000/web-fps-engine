@@ -1,6 +1,6 @@
 import type { GpuSample } from './counters';
 import type { Submission } from './renderer';
-declare const columns: readonly ["frameMs", "mainMs", "simulationMs", "visibilityMs", "preparationMs", "gpuMs", "draws", "nonEmptyDraws", "switches", "passes", "computePasses", "candidates", "visible", "culled", "triangles", "earlyDepthTriangles", "shadowTriangles", "lod", "activeBodies", "contacts", "physicsMs", "pending", "decodeMs", "workerDecodeMs", "uploadMs", "uploadBytes", "pagesIn", "evictions", "residentPages", "missingInstances", "processBytes", "heapBytes", "audioVoices", "audioMs"];
+declare const columns: readonly ["frameMs", "mainMs", "simulationMs", "visibilityMs", "preparationMs", "gpuMs", "draws", "nonEmptyDraws", "switches", "passes", "computePasses", "candidates", "visible", "culled", "triangles", "earlyDepthTriangles", "shadowTriangles", "lod", "activeBodies", "contacts", "physicsMs", "pending", "decodeMs", "workerDecodeMs", "uploadMs", "uploadBytes", "pagesIn", "evictions", "residentPages", "missingInstances", "processBytes", "heapBytes", "audioVoices", "audioMs", "readbackWaitMs"];
 export type Metric = (typeof columns)[number];
 export interface Distribution {
     mean: number;
@@ -22,6 +22,8 @@ export interface CaptureSummary {
 export declare function distribution(data: Float64Array): Distribution | null;
 export interface FrameInfo {
     frameMs: number;
+    /** Wall time spent awaiting GPU readbacks in this interval, including host scheduling. */
+    readbackWaitMs?: number;
     mainMs: number;
     simulationMs: number;
     physicsMs: number;

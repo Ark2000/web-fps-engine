@@ -74,6 +74,7 @@ export function provenance() {
     'thermal.ts',
     '../../src/world/SpatialWorld.ts',
     'native/platform.mjs',
+    'native/timer.mjs',
     'web.ts',
     'run.mjs',
     'browser.mjs',

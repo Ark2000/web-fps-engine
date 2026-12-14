@@ -45,6 +45,7 @@ export async function browserQA(values, callback) {
   const executablePath = values.browser ?? process.env.WFE_CHROME ?? process.env.CHROME_PATH
   const flags = [
     '--enable-gpu',
+    '--force-high-performance-gpu',
     '--mute-audio',
     '--enable-precise-memory-info',
     '--disable-background-timer-throttling',
@@ -84,6 +85,12 @@ export async function browserQA(values, callback) {
   }
 }
 
+export function checkWebAdapter(caps, expected) {
+  if (!expected) return
+  const id = [caps?.vendor, caps?.device, caps?.description].join(' ').toLowerCase()
+  if (!id.includes(expected.toLowerCase())) throw new Error('Expected ' + expected + ', selected ' + id)
+}
+
 export async function benchmarkWeb(config, cache, values) {
   const web = await buildWeb()
   return browserQA(values, async (page) => {
@@ -93,9 +100,7 @@ export async function benchmarkWeb(config, cache, values) {
     await page.waitForFunction(() => window.__mall?.ready || window.__mall?.error, null, { timeout: 60000 })
     if (values['expect-gpu']) {
       const caps = await page.evaluate(() => window.__mall.caps)
-      const id = [caps?.vendor, caps?.device, caps?.description].join(' ').toLowerCase()
-      if (!id.includes(values['expect-gpu'].toLowerCase()))
-        throw new Error('Expected ' + values['expect-gpu'] + ', selected ' + id)
+      checkWebAdapter(caps, values['expect-gpu'])
     }
     return page.evaluate(
       ([config, cache]) => {
