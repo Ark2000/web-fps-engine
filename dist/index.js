@@ -4775,6 +4775,44 @@ var SaveStore = class {
 function isEnvelope(p) {
   return !!p && typeof p === "object" && !Array.isArray(p) && typeof p.v === "number" && "d" in p && Object.keys(p).every((k) => k === "v" || k === "t" || k === "d");
 }
+
+// src/ui/PerformanceMeter.ts
+function performanceSetting(value = false) {
+  return {
+    id: "setting:showPerformance",
+    type: "toggle",
+    label: "\u6027\u80FD\u4FE1\u606F",
+    detail: "\u663E\u793A\u5B9E\u65F6\u5E27\u7387\uFF08FPS\uFF09\u3001\u5E73\u5747\u5E27\u65F6\u95F4\uFF08\u6BEB\u79D2\uFF09\u548C\u6E32\u67D3\u5206\u8FA8\u7387\u3002",
+    labels: ["\u5173\u95ED", "\u5F00\u542F"],
+    value
+  };
+}
+var PerformanceMeter = class {
+  start = -1;
+  frames = 0;
+  text = "";
+  reset() {
+    this.start = -1;
+    this.frames = 0;
+    this.text = "";
+  }
+  sample(width, height, now4 = performance.now()) {
+    if (this.start < 0) {
+      this.start = now4;
+      this.text = "\u2014 FPS   \u2014 ms   " + width + "\xD7" + height;
+    } else {
+      this.frames++;
+      const elapsed = now4 - this.start;
+      if (elapsed >= 400) {
+        const ms = elapsed / this.frames;
+        this.text = (1e3 / ms).toFixed(0) + " FPS   " + ms.toFixed(2) + " ms   " + width + "\xD7" + height;
+        this.start = now4;
+        this.frames = 0;
+      }
+    }
+    return this.text;
+  }
+};
 export {
   AssetManager,
   Atmosphere,
@@ -4816,6 +4854,7 @@ export {
   PROP_KINDS,
   ParticlePool,
   Payload,
+  PerformanceMeter,
   PlanarReflection,
   PoseHistory,
   PrefabKit,
@@ -4876,6 +4915,7 @@ export {
   mulberry32,
   noise1,
   parseLightStyle,
+  performanceSetting,
   pickDefaultTier,
   planarReflectionNode,
   probeCaps,

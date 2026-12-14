@@ -60,4 +60,5 @@ await build({
   ],
 })
 
+fs.copyFileSync('cli/android/GameActivity.java', 'dist/cli/GameActivity.java')
 console.log('Built web-fps-engine into dist/')

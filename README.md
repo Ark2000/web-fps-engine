@@ -25,3 +25,27 @@
   }
 }
 ```
+
+## Android APK export
+
+Run with Node 20+, JDK 17, SDK Platform 35 and Android Build Tools 35+. Set
+`JAVA_HOME` and `ANDROID_HOME`. The exporter runs SDK tools directly.
+Use a private signing keystore outside the project. Set `WFE_KEYSTORE` to its
+path and `WFE_STORE_PASSWORD` to its password in the build environment.
+Set `WFE_KEY_ALIAS` for multi-key stores and `WFE_KEY_PASSWORD` if distinct.
+Keep the signing key and application ID for updates and increase the version code.
+
+```sh
+wfe android --id com.example.game --name Game --version 1.0 --version-code 1 --out Game.apk
+wfe android --id site.k2krark2k.echolab --name EchoLab --version 1.0.0 --version-code 1 --icon example/echolab/icon.xml --in build/EchoLab.html --out EchoLab.apk
+```
+
+Without `--in`, the command runs the production HTML build using the current
+project or `--config`. Supply a self-contained touch-enabled HTML game for
+`--in`. The optional icon accepts PNG or Android vector XML. The signed APK
+targets API 35, requires Android 8+ and OpenGL ES 3, and runs landscape in
+the installed system WebView. Keep WebView current. The game selects WebGPU
+or WebGL 2 according to device capabilities. The shell has no Internet
+permission and serves the bundled page at a stable local HTTPS origin for
+DOM storage. Test saves, touch input and rendering on the target device.
+Set `WFE_ANDROID_TEST=1` with a test keystore to include the SDK integration test.

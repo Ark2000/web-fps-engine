@@ -862,15 +862,138 @@ var init_build = __esm({
   }
 });
 
+// cli/android.ts
+var android_exports = {};
+__export(android_exports, {
+  runAndroid: () => runAndroid
+});
+import fs4 from "node:fs";
+import os2 from "node:os";
+import path4 from "node:path";
+import { execFileSync as execFileSync2 } from "node:child_process";
+function escapeXml(s) {
+  return s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+}
+async function runAndroid(args) {
+  const id = flagStr(args, "id");
+  if (!id || !/^[a-zA-Z][\w]*(?:\.[a-zA-Z][\w]*)+$/.test(id)) throw new CliError("Expected --id com.example.game");
+  for (const option of ["in", "out", "name", "version-code", "version", "icon", "config"]) {
+    if (args.flags[option] === true || args.flags[option] === "") throw new CliError("Expected a value for --" + option);
+  }
+  const code = flagStr(args, "version-code", "1");
+  if (!/^[1-9]\d*$/.test(code) || Number(code) > 21e8) throw new CliError("Invalid --version-code");
+  const label = flagStr(args, "name", id.split(".").pop());
+  const version = flagStr(args, "version", "1.0");
+  const output = path4.resolve(flagStr(args, "out", id + ".apk"));
+  if (!/\.apk$/i.test(output)) throw new CliError("--out must end in .apk");
+  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+  if (!sdk) throw new CliError("Set ANDROID_HOME to the Android SDK directory");
+  const platform = path4.resolve(sdk, "platforms", "android-" + api, "android.jar");
+  const builds = path4.resolve(sdk, "build-tools");
+  const rev = fs4.existsSync(builds) && fs4.readdirSync(builds).filter((x) => /^\d+\.\d+\.\d+$/.test(x) && parseInt(x) >= api).sort((a, b) => b.localeCompare(a, "en", { numeric: true }))[0];
+  if (!rev || !fs4.existsSync(platform)) throw new CliError("Install SDK Platform 35 and Android Build Tools 35+");
+  const tools = path4.join(builds, rev);
+  const jdk = process.env.JAVA_HOME ? path4.resolve(process.env.JAVA_HOME, "bin") : "";
+  const key = process.env.WFE_KEYSTORE;
+  if (!key || !fs4.existsSync(key) || !process.env.WFE_STORE_PASSWORD) {
+    throw new CliError("Set WFE_KEYSTORE and WFE_STORE_PASSWORD for APK signing");
+  }
+  const icon = flagStr(args, "icon");
+  if (icon && !/\.(png|xml)$/i.test(icon)) throw new CliError("Expected a PNG or Android vector drawable");
+  const input = flagStr(args, "in") ?? (await runBuild({ _: [], flags: { config: args.flags.config } })).out;
+  if (!/\.html?$/i.test(input) || !fs4.existsSync(input)) throw new CliError("Expected an offline HTML file");
+  const dir = fs4.mkdtempSync(path4.join(os2.tmpdir(), "wfe-android-"));
+  const run = (bin, ...params) => {
+    const exe = bin + (process.platform === "win32" ? ".exe" : "");
+    execFileSync2(exe, params, { cwd: dir, stdio: "inherit", windowsHide: true });
+  };
+  const java = path4.join(jdk, "java");
+  const signer = path4.join(tools, "lib", "apksigner.jar");
+  try {
+    fs4.mkdirSync(path4.join(dir, "assets"));
+    fs4.copyFileSync(input, path4.join(dir, "assets/index.html"));
+    fs4.copyFileSync(new URL("./GameActivity.java", import.meta.url), path4.join(dir, "GameActivity.java"));
+    if (icon) {
+      fs4.mkdirSync(path4.join(dir, "res/drawable"), { recursive: true });
+      fs4.copyFileSync(icon, path4.join(dir, "res/drawable/icon" + path4.extname(icon).toLowerCase()));
+      run(path4.join(tools, "aapt2"), "compile", "--dir", "res", "-o", "resources.zip");
+    }
+    fs4.writeFileSync(path4.join(dir, "AndroidManifest.xml"), `<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+      package="${id}" android:versionCode="${code}" android:versionName="${escapeXml(version)}">
+      <uses-sdk android:minSdkVersion="${min}" android:targetSdkVersion="${api}"/>
+      <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
+      <application android:label="${escapeXml(label)}" android:hardwareAccelerated="true" ${icon ? 'android:icon="@drawable/icon"' : ""}
+        android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <activity android:name="dev.wfe.GameActivity" android:screenOrientation="sensorLandscape"
+          android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize">
+          <intent-filter>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+          </intent-filter>
+        </activity>
+      </application>
+    </manifest>`);
+    run(
+      path4.join(tools, "aapt2"),
+      "link",
+      "-I",
+      platform,
+      "--manifest",
+      "AndroidManifest.xml",
+      "-A",
+      "assets",
+      "-o",
+      "raw.apk",
+      ...icon ? ["resources.zip"] : []
+    );
+    run(path4.join(jdk, "javac"), "-source", "8", "-target", "8", "-bootclasspath", platform, "-d", "classes", "GameActivity.java");
+    run(path4.join(jdk, "jar"), "cf", "activity.jar", "-C", "classes", ".");
+    run(java, "-cp", path4.join(tools, "lib/d8.jar"), "com.android.tools.r8.D8", "--lib", platform, "--min-api", String(min), "activity.jar");
+    run(path4.join(jdk, "jar"), "uf", "raw.apk", "classes.dex");
+    run(path4.join(tools, "zipalign"), "-f", "4", "raw.apk", "aligned.apk");
+    run(
+      java,
+      "-jar",
+      signer,
+      "sign",
+      "--ks",
+      path4.resolve(key),
+      "--ks-pass",
+      "env:WFE_STORE_PASSWORD",
+      ...process.env.WFE_KEY_ALIAS ? ["--ks-key-alias", process.env.WFE_KEY_ALIAS] : [],
+      ...process.env.WFE_KEY_PASSWORD ? ["--key-pass", "env:WFE_KEY_PASSWORD"] : [],
+      "--out",
+      "signed.apk",
+      "aligned.apk"
+    );
+    run(java, "-jar", signer, "verify", "signed.apk");
+    fs4.mkdirSync(path4.dirname(output), { recursive: true });
+    fs4.copyFileSync(path4.join(dir, "signed.apk"), output);
+    log("Signed and verified " + output);
+  } finally {
+    fs4.rmSync(dir, { recursive: true, force: true });
+  }
+}
+var api, min;
+var init_android = __esm({
+  "cli/android.ts"() {
+    "use strict";
+    init_util();
+    init_build();
+    api = 35;
+    min = 26;
+  }
+});
+
 // cli/pack.ts
 var pack_exports = {};
 __export(pack_exports, {
   runPack: () => runPack
 });
-import { execFileSync as execFileSync2 } from "node:child_process";
-import fs4 from "node:fs";
-import os2 from "node:os";
-import path4 from "node:path";
+import { execFileSync as execFileSync3 } from "node:child_process";
+import fs5 from "node:fs";
+import os3 from "node:os";
+import path5 from "node:path";
 async function runPack(a) {
   const cfg = await loadConfig(flagStr(a, "config"));
   const pack = cfg.pack;
@@ -882,18 +1005,18 @@ async function runPack(a) {
   const force = flagBool(a, "force");
   const only = flagStr(a, "only");
   const credits = [];
-  const ctx = { root, force, cache: path4.resolve(root, pack.cache ?? "work/haven"), credits, ktx2: pack.ktx2 || false };
+  const ctx = { root, force, cache: path5.resolve(root, pack.cache ?? "work/haven"), credits, ktx2: pack.ktx2 || false };
   if (!only || only === "surfaces") for (const s of pack.surfaces ?? []) await packImage(ctx, s, 1024);
   if (!only || only === "art") for (const s of pack.art ?? []) await packImage(ctx, s, 2048);
   if (!only || only === "props") for (const p of pack.props ?? []) await packProp(ctx, p);
   writeCredits(ctx, pack);
 }
 function abs(ctx, p) {
-  return path4.isAbsolute(p) ? p : path4.join(ctx.root, p);
+  return path5.isAbsolute(p) ? p : path5.join(ctx.root, p);
 }
 function upToDate(ctx, src, out) {
-  if (ctx.force || !fs4.existsSync(out) || !fs4.existsSync(src)) return false;
-  return fs4.statSync(out).mtimeMs >= fs4.statSync(src).mtimeMs;
+  if (ctx.force || !fs5.existsSync(out) || !fs5.existsSync(src)) return false;
+  return fs5.statSync(out).mtimeMs >= fs5.statSync(src).mtimeMs;
 }
 async function getJson(url) {
   const res = await fetch(url, { headers: { "user-agent": UA } });
@@ -901,32 +1024,32 @@ async function getJson(url) {
   return res.json();
 }
 async function download(url, file) {
-  if (fs4.existsSync(file)) return;
+  if (fs5.existsSync(file)) return;
   const res = await fetch(url, { headers: { "user-agent": UA } });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   ensureDir(file);
-  fs4.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+  fs5.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
 }
 async function havenTexture(ctx, id, map = "Diffuse", res = "1k") {
-  const dir = path4.join(ctx.cache, id);
-  const existing = fs4.existsSync(dir) ? fs4.readdirSync(dir).find((f) => f.startsWith(`${map}_${res}.`)) : void 0;
-  if (existing) return path4.join(dir, existing);
+  const dir = path5.join(ctx.cache, id);
+  const existing = fs5.existsSync(dir) ? fs5.readdirSync(dir).find((f) => f.startsWith(`${map}_${res}.`)) : void 0;
+  if (existing) return path5.join(dir, existing);
   const files = await getJson(`${HAVEN_API}/files/${encodeURIComponent(id)}`);
   const entry = files[map]?.[res];
   if (!entry) throw new Error(`Poly Haven ${id}: no map "${map}" at ${res} (have: ${Object.keys(files).join(", ")})`);
   const fmt = entry.png ? "png" : entry.jpg ? "jpg" : Object.keys(entry)[0];
-  const file = path4.join(dir, `${map}_${res}.${fmt}`);
+  const file = path5.join(dir, `${map}_${res}.${fmt}`);
   await download(entry[fmt].url, file);
   return file;
 }
 async function havenModel(ctx, id, res = "1k") {
-  const dir = path4.join(ctx.cache, id, res);
-  const gltfFile = path4.join(dir, `${id}.gltf`);
-  if (fs4.existsSync(gltfFile)) return gltfFile;
+  const dir = path5.join(ctx.cache, id, res);
+  const gltfFile = path5.join(dir, `${id}.gltf`);
+  if (fs5.existsSync(gltfFile)) return gltfFile;
   const files = await getJson(`${HAVEN_API}/files/${encodeURIComponent(id)}`);
   const entry = files.gltf?.[res]?.gltf;
   if (!entry) throw new Error(`Poly Haven ${id}: no glTF at ${res}`);
-  for (const [rel, inc] of Object.entries(entry.include ?? {})) await download(inc.url, path4.join(dir, rel));
+  for (const [rel, inc] of Object.entries(entry.include ?? {})) await download(inc.url, path5.join(dir, rel));
   await download(entry.url, gltfFile);
   return gltfFile;
 }
@@ -941,7 +1064,7 @@ async function packImage(ctx, s, defSize) {
     license = "CC0";
   } else if (s.src) {
     src = abs(ctx, s.src);
-    source = path4.relative(ctx.root, src).replace(/\\/g, "/");
+    source = path5.relative(ctx.root, src).replace(/\\/g, "/");
     license = s.credit ?? "see source";
   } else throw new Error(`pack entry ${s.out}: needs "src" or "haven"`);
   ctx.credits.push({ out: s.out, source: s.credit && s.haven ? `${source} \u2014 ${s.credit}` : source, license });
@@ -949,20 +1072,20 @@ async function packImage(ctx, s, defSize) {
   const sharpMod = await importPeer("sharp", "image packing");
   const sharp = sharpMod.default ?? sharpMod;
   const size = s.size ?? defSize;
-  const before = fs4.statSync(src).size;
+  const before = fs5.statSync(src).size;
   ensureDir(out);
   if (ctx.ktx2 && out.endsWith(".ktx2")) {
-    const tmp = path4.join(os2.tmpdir(), `wfe-${process.pid}-${path4.basename(out)}.png`);
+    const tmp = path5.join(os3.tmpdir(), `wfe-${process.pid}-${path5.basename(out)}.png`);
     await sharp(src).resize(size, size, { fit: "inside", withoutEnlargement: true }).png().toFile(tmp);
     try {
-      execFileSync2("toktx", ["--t2", "--encode", ctx.ktx2, "--genmipmap", out, tmp], { stdio: "pipe" });
+      execFileSync3("toktx", ["--t2", "--encode", ctx.ktx2, "--genmipmap", out, tmp], { stdio: "pipe" });
     } finally {
-      fs4.rmSync(tmp, { force: true });
+      fs5.rmSync(tmp, { force: true });
     }
   } else {
     await sharp(src).resize(size, size, { fit: "inside", withoutEnlargement: true }).webp({ quality: s.quality ?? 82, effort: 6 }).toFile(out);
   }
-  log(`  image ${s.out.padEnd(36)} ${fmtBytes(before).padStart(10)} \u2192 ${fmtBytes(fs4.statSync(out).size)}`);
+  log(`  image ${s.out.padEnd(36)} ${fmtBytes(before).padStart(10)} \u2192 ${fmtBytes(fs5.statSync(out).size)}`);
 }
 async function packProp(ctx, p) {
   const out = abs(ctx, p.out);
@@ -972,7 +1095,7 @@ async function packProp(ctx, p) {
     ctx.credits.push({ out: p.out, source: `Poly Haven "${p.haven}" polyhaven.com/a/${p.haven}`, license: "CC0" });
   } else if (p.src) {
     src = abs(ctx, p.src);
-    ctx.credits.push({ out: p.out, source: path4.relative(ctx.root, src).replace(/\\/g, "/"), license: p.credit ?? "see source" });
+    ctx.credits.push({ out: p.out, source: path5.relative(ctx.root, src).replace(/\\/g, "/"), license: p.credit ?? "see source" });
   } else throw new Error(`pack prop ${p.out}: needs "src" or "haven"`);
   if (upToDate(ctx, src, out)) return;
   const [core, fns, exts, mo, sharpMod] = await Promise.all([
@@ -999,19 +1122,19 @@ async function packProp(ctx, p) {
   await doc.transform(...steps);
   ensureDir(out);
   await io.write(out, doc);
-  log(`  glb   ${p.out.padEnd(36)} ${fmtBytes(dirSize(src)).padStart(10)} \u2192 ${fmtBytes(fs4.statSync(out).size)}`);
+  log(`  glb   ${p.out.padEnd(36)} ${fmtBytes(dirSize(src)).padStart(10)} \u2192 ${fmtBytes(fs5.statSync(out).size)}`);
 }
 function dirSize(file) {
   if (file.endsWith(".gltf")) {
-    const dir = path4.dirname(file);
+    const dir = path5.dirname(file);
     let n = 0;
-    for (const f of fs4.readdirSync(dir, { recursive: true })) {
-      const p = path4.join(dir, f);
-      if (fs4.statSync(p).isFile()) n += fs4.statSync(p).size;
+    for (const f of fs5.readdirSync(dir, { recursive: true })) {
+      const p = path5.join(dir, f);
+      if (fs5.statSync(p).isFile()) n += fs5.statSync(p).size;
     }
     return n;
   }
-  return fs4.statSync(file).size;
+  return fs5.statSync(file).size;
 }
 function writeCredits(ctx, pack) {
   if (!pack.credits || !ctx.credits.length) return;
@@ -1019,7 +1142,7 @@ function writeCredits(ctx, pack) {
   const lines = ["# Asset credits", "", "| Output | Source | License |", "|---|---|---|"];
   for (const c of [...ctx.credits].sort((x, y) => x.out < y.out ? -1 : 1)) lines.push(`| ${c.out} | ${c.source} | ${c.license} |`);
   ensureDir(file);
-  fs4.writeFileSync(file, lines.join("\n") + "\n");
+  fs5.writeFileSync(file, lines.join("\n") + "\n");
   log(`  credits \u2192 ${pack.credits} (${ctx.credits.length} entries)`);
 }
 var HAVEN_API, UA;
@@ -1038,11 +1161,11 @@ __export(serve_exports, {
   runServe: () => runServe,
   serve: () => serve
 });
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import http from "node:http";
-import path5 from "node:path";
+import path6 from "node:path";
 function serve(o) {
-  const root = path5.resolve(o.root);
+  const root = path6.resolve(o.root);
   const index = o.index ?? "index.html";
   const server = http.createServer((req, res) => {
     let rel;
@@ -1053,19 +1176,19 @@ function serve(o) {
       return;
     }
     if (rel.endsWith("/")) rel += index;
-    const file = path5.resolve(root, "." + rel);
-    if (file !== root && !file.startsWith(root + path5.sep)) {
+    const file = path6.resolve(root, "." + rel);
+    if (file !== root && !file.startsWith(root + path6.sep)) {
       res.writeHead(403).end("forbidden");
       return;
     }
-    fs5.stat(file, (err, st) => {
+    fs6.stat(file, (err, st) => {
       if (err || !st.isFile()) {
         res.writeHead(404, { "content-type": "text/plain" }).end("not found");
         if (!o.quiet) log(`404 ${rel}`);
         return;
       }
       const headers = {
-        "content-type": MIME[path5.extname(file).toLowerCase()] ?? "application/octet-stream",
+        "content-type": MIME[path6.extname(file).toLowerCase()] ?? "application/octet-stream",
         "content-length": st.size,
         "cache-control": "no-store"
       };
@@ -1079,7 +1202,7 @@ function serve(o) {
         res.end();
         return;
       }
-      fs5.createReadStream(file).pipe(res);
+      fs6.createReadStream(file).pipe(res);
     });
   });
   return new Promise((resolve, reject) => {
@@ -1097,15 +1220,15 @@ async function runServe(a) {
   if (!target) {
     try {
       const cfg = await loadConfig(flagStr(a, "config"));
-      target = path5.resolve(cfg.root ?? ".", cfg.testOut ?? "work/test.html");
+      target = path6.resolve(cfg.root ?? ".", cfg.testOut ?? "work/test.html");
     } catch {
       target = ".";
     }
   }
-  const abs2 = path5.resolve(target);
-  const isFile = fs5.existsSync(abs2) && fs5.statSync(abs2).isFile();
-  const root = isFile ? path5.dirname(abs2) : abs2;
-  const index = isFile ? path5.basename(abs2) : "index.html";
+  const abs2 = path6.resolve(target);
+  const isFile = fs6.existsSync(abs2) && fs6.statSync(abs2).isFile();
+  const root = isFile ? path6.dirname(abs2) : abs2;
+  const index = isFile ? path6.basename(abs2) : "index.html";
   const { url } = await serve({
     root,
     index,
@@ -1355,8 +1478,8 @@ var init_instrument = __esm({
 });
 
 // cli/qa/browser.ts
-import fs6 from "node:fs";
-import path6 from "node:path";
+import fs7 from "node:fs";
+import path7 from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 async function launch(o = {}) {
   const mod = await importPeer("playwright-core", "wfe qa");
@@ -1388,11 +1511,11 @@ async function resolveTarget(a) {
   let t = a._[0];
   if (!t) {
     const cfg = await loadConfig(flagStr(a, "config"));
-    t = path6.resolve(cfg.root ?? ".", cfg.testOut ?? "work/test.html");
+    t = path7.resolve(cfg.root ?? ".", cfg.testOut ?? "work/test.html");
   }
   if (/^(https?|file):/i.test(t)) return t;
-  const abs2 = path6.resolve(t);
-  if (!fs6.existsSync(abs2)) throw new Error(`target not found: ${t}`);
+  const abs2 = path7.resolve(t);
+  if (!fs7.existsSync(abs2)) throw new Error(`target not found: ${t}`);
   return pathToFileURL2(abs2).href;
 }
 async function newPage(browser, a) {
@@ -1431,8 +1554,8 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 function writeJson(file, data) {
-  fs6.mkdirSync(path6.dirname(path6.resolve(file)), { recursive: true });
-  fs6.writeFileSync(file, JSON.stringify(data, null, 2));
+  fs7.mkdirSync(path7.dirname(path7.resolve(file)), { recursive: true });
+  fs7.writeFileSync(file, JSON.stringify(data, null, 2));
 }
 var COMMON_ARGS, RIG_ARGS, NO_POINTER_LOCK_SCRIPT, DEFAULT_READY;
 var init_browser = __esm({
@@ -1475,15 +1598,15 @@ var bench_exports = {};
 __export(bench_exports, {
   runBench: () => runBench
 });
-import fs7 from "node:fs";
-import path7 from "node:path";
+import fs8 from "node:fs";
+import path8 from "node:path";
 async function runBench(a) {
   const target = await resolveTarget(a);
   const scenesFile = flagStr(a, "scenes");
   let scenes = [{ name: "default" }];
   let baseUrl = target;
   if (scenesFile) {
-    const j = JSON.parse(fs7.readFileSync(scenesFile, "utf8"));
+    const j = JSON.parse(fs8.readFileSync(scenesFile, "utf8"));
     if (Array.isArray(j)) scenes = j;
     else {
       scenes = j.scenes;
@@ -1576,8 +1699,8 @@ async function runBench(a) {
         `  [${res.backend}] fps ${res.fps}  p50 ${res.p50}  p95 ${res.p95}  p99 ${res.p99}  max ${res.maxMs} ms  hitches ${res.hitches}  draws ${res.draws.mean}  tris ${res.tris.mean}  heap ${res.heapMB} MB (slope ${res.heapSlopeKBs} KB/s, alloc ${res.allocRateKBs} KB/s)  long ${res.longTasks.count}`
       );
       if (shots) {
-        fs7.mkdirSync(shots, { recursive: true });
-        await page.screenshot({ path: path7.join(shots, `${sc.name.replace(/[^\w-]+/g, "_")}.png`) });
+        fs8.mkdirSync(shots, { recursive: true });
+        await page.screenshot({ path: path8.join(shots, `${sc.name.replace(/[^\w-]+/g, "_")}.png`) });
       }
       await context.close();
     }
@@ -1629,7 +1752,7 @@ __export(compare_exports, {
   compare: () => compare,
   runCompare: () => runCompare
 });
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 function get(o, dotted) {
   let cur = o;
   for (const k of dotted.split(".")) {
@@ -1670,10 +1793,10 @@ function compare(base, next, budgets) {
 async function runCompare(a) {
   const [basePath, nextPath] = a._;
   if (!basePath || !nextPath) throw new CliError("usage: wfe qa compare base.json new.json [--budgets file]");
-  const base = JSON.parse(fs8.readFileSync(basePath, "utf8"));
-  const next = JSON.parse(fs8.readFileSync(nextPath, "utf8"));
+  const base = JSON.parse(fs9.readFileSync(basePath, "utf8"));
+  const next = JSON.parse(fs9.readFileSync(nextPath, "utf8"));
   const bf = flagStr(a, "budgets");
-  const budgets = bf ? JSON.parse(fs8.readFileSync(bf, "utf8")) : DEFAULT_BUDGETS;
+  const budgets = bf ? JSON.parse(fs9.readFileSync(bf, "utf8")) : DEFAULT_BUDGETS;
   const rows = compare(base, next, budgets);
   const missing = Object.keys(base.scenes ?? {}).filter((s) => !(s in (next.scenes ?? {})));
   log(`${"scene".padEnd(18)} ${"metric".padEnd(22)} ${"base".padStart(10)} ${"new".padStart(10)} ${"delta".padStart(8)}  budget`);
@@ -1719,13 +1842,13 @@ __export(offline_exports, {
   OFFLINE_CSP: () => OFFLINE_CSP,
   runOffline: () => runOffline
 });
-import fs9 from "node:fs";
-import path8 from "node:path";
+import fs10 from "node:fs";
+import path9 from "node:path";
 import { fileURLToPath } from "node:url";
 async function runOffline(a) {
   const target = await resolveTarget(a);
   if (!target.startsWith("file:")) throw new CliError("wfe qa offline needs a local HTML file");
-  const html = fs9.readFileSync(fileURLToPath(target), "utf8");
+  const html = fs10.readFileSync(fileURLToPath(target), "utf8");
   const waitS = flagNum(a, "wait", 8);
   const readyExpr = flagStr(a, "ready");
   const setup = flagStr(a, "setup");
@@ -1779,7 +1902,7 @@ async function runOffline(a) {
     });
     const shot = flagStr(a, "shot");
     if (shot) {
-      fs9.mkdirSync(path8.dirname(path8.resolve(shot)), { recursive: true });
+      fs10.mkdirSync(path9.dirname(path9.resolve(shot)), { recursive: true });
       await page.screenshot({ path: shot });
     }
     const errors = [...consoleErrors, ...r?.errors ?? []].filter((e, i, arr) => arr.indexOf(e) === i);
@@ -1834,8 +1957,8 @@ __export(contextloss_exports, {
   pixelDiff: () => pixelDiff,
   runContextLoss: () => runContextLoss
 });
-import fs10 from "node:fs";
-import path9 from "node:path";
+import fs11 from "node:fs";
+import path10 from "node:path";
 async function runContextLoss(a) {
   const target = await resolveTarget(a);
   const timeout = flagNum(a, "timeout", 90) * 1e3;
@@ -1878,9 +2001,9 @@ async function runContextLoss(a) {
     const r = await raw(page);
     const diff = await pixelDiff(browser, before, after);
     if (shots) {
-      fs10.mkdirSync(shots, { recursive: true });
-      fs10.writeFileSync(path9.join(shots, "contextloss-before.png"), before);
-      fs10.writeFileSync(path9.join(shots, "contextloss-after.png"), after);
+      fs11.mkdirSync(shots, { recursive: true });
+      fs11.writeFileSync(path10.join(shots, "contextloss-before.png"), before);
+      fs11.writeFileSync(path10.join(shots, "contextloss-after.png"), after);
     }
     const failures = [];
     if (r.lost < 1) failures.push("device/context lost never fired");
@@ -1971,6 +2094,7 @@ var HELP = `wfe \u2014 web-fps-engine CLI
 
 Usage:
   wfe build [--test] [--fast]        bundle + embed assets into one offline HTML file
+  wfe android --id com.example.game [--in game.html] [--out game.apk]
   wfe subset                         subset configured fonts (or --in/--out for one file)
   wfe pack [--force]                 pack GLB/WebP sources from the config "pack" block
   wfe serve [dir|file] [--port N]    static server for test builds
@@ -1989,6 +2113,10 @@ async function main(argv) {
       case "build": {
         const { runBuild: runBuild2 } = await Promise.resolve().then(() => (init_build(), build_exports));
         await runBuild2(args);
+        break;
+      }
+      case "android": {
+        await (await Promise.resolve().then(() => (init_android(), android_exports))).runAndroid(args);
         break;
       }
       case "subset": {

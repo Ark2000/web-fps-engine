@@ -100,3 +100,4 @@ export * from './lighting/index'
 export * from './motion/index'
 export * from './items/index'
 export * from './library/index'
+export { PerformanceMeter, performanceSetting } from "./ui/PerformanceMeter"
