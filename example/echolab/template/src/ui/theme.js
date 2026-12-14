@@ -22,7 +22,7 @@ export const theme = createUITheme({
 })
 
 export function resizeSurface(s) {
-  s.resize(innerWidth, innerHeight, Math.min(2.5, devicePixelRatio || 1))
+  s.resize(innerWidth, innerHeight, Math.min(/Android/i.test(navigator.userAgent) ? 1.5 : 2.5, devicePixelRatio || 1))
   const style = getComputedStyle(s.canvas)
   const safe = {}
   for (const edge of ['top', 'left', 'right', 'bottom'])

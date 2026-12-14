@@ -66,7 +66,9 @@ export class Game {
   constructor(o) {
     this.o = o
     this.store = stores(__QA__ ? 'echo.lab.test' : SAVE.prefix, undefined, (snap) => this.canRestore(snap))
-    this.settings = cleanSettings(this.store.settings.load())
+    const savedSettings = this.store.settings.load()
+    this.settings = cleanSettings(savedSettings)
+    if (o.mobile && savedSettings?.showPerformance == null) this.settings.showPerformance = true
     const checked = this.store.checks.load()
     this.checked = new Set(Array.isArray(checked) ? checked.filter(station) : [])
     this.sound = new Sound()
@@ -186,8 +188,9 @@ export class Game {
     this.o.settings(s)
     this.sound.settings(s)
     this.setGeometry()
-    this.lab.floor.reflection.enabled = s.quality !== 'low'
-    this.lab.floor.strength.value = s.quality === 'low' ? 0 : 0.58
+    const mirror = this.o.mobile ? s.quality === 'high' : s.quality !== 'low'
+    this.lab.floor.reflection.enabled = mirror
+    this.lab.floor.strength.value = mirror ? 0.58 : 0
     this.store.settings.save(s)
   }
   reset(s, bag) {

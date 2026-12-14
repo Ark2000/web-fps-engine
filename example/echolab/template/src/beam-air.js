@@ -3,7 +3,7 @@ import { If, vec2, vec3, float, uniform, dot, smoothstep, sin } from 'three/tsl'
 // Integrate in world metres up to the first surface. The illumination
 // follows the lamp's camera-local axis while the haze stays in the room.
 // Quadrature bins are closer together near the eye, where falloff is fastest.
-export function integrateBeam(center, viewDistance, fx, camera, time) {
+export function integrateBeam(center, viewDistance, fx, camera, time, mobile = false) {
   const world = uniform(camera.matrixWorld)
   const light = float(0).toVar()
   If(fx.beam.greaterThan(0.001), () => {
@@ -14,7 +14,7 @@ export function integrateBeam(center, viewDistance, fx, camera, time) {
     const start = dot(world[3].xyz, wave).sub(time.mul(0.19))
     const step = dot(world[0].xyz.mul(ray.x).add(world[1].xyz.mul(ray.y)).sub(world[2].xyz), wave)
     let previous = 0
-    for (const end of [0.064, 0.184, 0.38, 0.65, 1]) {
+    for (const end of mobile ? [0.25, 1] : [0.064, 0.184, 0.38, 0.65, 1]) {
       const z = limit.mul(0.5 * (previous + end)).add(0.18)
       const v = ray.mul(z).sub(fx.origin)
       const axial = dot(v, fx.axis)

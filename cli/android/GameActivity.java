@@ -18,6 +18,17 @@ public final class GameActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Display display = getWindowManager().getDefaultDisplay();
+        Display.Mode current = display.getMode();
+        Display.Mode best = current;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                && mode.getRefreshRate() > best.getRefreshRate()) best = mode;
+        }
+        WindowManager.LayoutParams attrs = getWindow().getAttributes();
+        attrs.preferredDisplayModeId = best.getModeId();
+        getWindow().setAttributes(attrs);
         game = new WebView(this);
         game.setBackgroundColor(0xff080e12);
         WebSettings settings = game.getSettings();

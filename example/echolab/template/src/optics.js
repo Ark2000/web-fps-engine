@@ -15,11 +15,13 @@ import {
   max,
   pow,
 } from 'three/tsl'
-import { Engine, RenderPipeline, acesFilm, wfeOpticalGrade, linearToSrgb, filmGrain } from 'web-fps-engine'
+import { DEFAULT_TIERS, Engine, RenderPipeline, acesFilm, wfeOpticalGrade, linearToSrgb, filmGrain } from 'web-fps-engine'
 import { attachExposure, laboratoryBloom, laboratoryExposure } from './exposure.js'
 
 export async function createOptics(canvas, forcedGL = false) {
-  const engine = await Engine.create({ canvas, forceWebGL: forcedGL, maxDt: 0.1, pauseOnHidden: true })
+  const mobile = /Android/i.test(navigator.userAgent)
+  const tiers = mobile ? { low: { ...DEFAULT_TIERS.low, dpr: 4, maxPixels: 2592000 } } : undefined
+  const engine = await Engine.create({ canvas, tiers, forceWebGL: forcedGL, maxDt: 0.1, pauseOnHidden: true })
   const renderer = engine.renderer
   const quality = engine.tier.name
   renderer.shadowMap.enabled = true
@@ -71,8 +73,8 @@ export async function createOptics(canvas, forcedGL = false) {
       const edge = smoothstep(0.25, 0.7, dist)
       const aberration = edge.mul(fx.stress.mul(0.0038).add(fx.film.mul(0.00112)))
       const shift = center.mul(aberration)
-      const rgb = vec3(color.sample(source.add(shift)).r, sample.color.g, color.sample(source.sub(shift)).b)
-      const scatter = integrateBeam(center, sample.viewDistance, fx, camera, time)
+      const rgb = mobile ? sample.color.rgb : vec3(color.sample(source.add(shift)).r, sample.color.g, color.sample(source.sub(shift)).b)
+      const scatter = integrateBeam(center, sample.viewDistance, fx, camera, time, mobile)
       const lit = rgb
         .mul(mix(float(1), sample.ao, aoStrength))
         .add(sample.bloom.rgb.mul(bloomStrength))
@@ -99,8 +101,8 @@ export async function createOptics(canvas, forcedGL = false) {
     scene,
     camera,
     gradeNode,
-    bloom: laboratoryBloom,
-    autoExposure: laboratoryExposure,
+    bloom: mobile ? { ...laboratoryBloom, levels: 1, resolutionScale: 0.125 } : laboratoryBloom,
+    autoExposure: mobile ? { ...laboratoryExposure, meterHz: 4 } : laboratoryExposure,
     ao: engine.caps.software
       ? false
       : { radius: 0.52, thickness: 0.458, samples: 8, scale: 1.05, resolutionScale: 0.5 },
@@ -118,11 +120,12 @@ export async function createOptics(canvas, forcedGL = false) {
     const q = s.quality === 'auto' ? quality : s.quality
     const scale =
       s.quality === 'auto' ? (q === 'low' ? 0.765 : 1) : { low: 0.73, medium: 0.932, high: 1.14 }[q] || 1
-    pipeline.setUserScale(scale)
+    const mobileScale = { auto: 1, low: 2 / 3, medium: 0.85, high: 1 }
+    pipeline.setUserScale(mobile ? mobileScale[s.quality] ?? 1 : scale)
     pipeline.uniforms.grainStrength.value = s.grain * 0.062
     adaptation.settings(s)
     pipeline.uniforms.vignetteStrength.value = s.film ? 0.46 : 0.155
     fx.film.value = s.film ? 1 : 0
   }
-  return { engine, pipeline, scene, camera, fx, quality, settings, cameraLight }
+  return { mobile, engine, pipeline, scene, camera, fx, quality, settings, cameraLight }
 }

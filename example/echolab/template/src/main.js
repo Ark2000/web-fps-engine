@@ -137,6 +137,12 @@ async function start() {
     mediaReady,
     interfaceReady,
   ])
+  if (o.mobile && document.fullscreenEnabled) {
+    document.addEventListener('pointerup', () => {
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+        .then(() => screen.orientation.lock('landscape')).catch(() => {})
+    }, { once: true })
+  }
   loading('正在接通监听设备', 0.56)
   await new Promise(requestAnimationFrame)
   game = new Game(o)

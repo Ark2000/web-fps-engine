@@ -414,9 +414,18 @@ export class Interface {
     if (!g.o.native) {
       if (!g.top && g.settings.showPerformance) {
         const { renderWidth, renderHeight } = g.o.pipeline
-        this.performanceText = this.meter.sample(renderWidth, renderHeight)
+        const now = performance.now()
+        if (!this.performanceText || now >= this.nextPercentile) {
+          const stats = g.o.engine.stats.snapshot(Math.min(600, this.playFrames || 0))
+          this.tail = stats.samples >= 100 ? '   P99 ' + stats.p99.toFixed(1) + ' ms' : ''
+          this.nextPercentile = now + 1000
+        }
+        this.playFrames = (this.playFrames || 0) + 1
+        this.performanceText = g.o.engine.backend.toUpperCase() + '   ' +
+          this.meter.sample(renderWidth, renderHeight, now) + this.tail
       } else if (this.performanceText) {
         this.meter.reset()
+        this.playFrames = 0
         this.performanceText = ''
       }
     }
@@ -431,6 +440,12 @@ export class Interface {
         }
       }
     } else if (!g.sequence.isPlaying) this.hintFor = Math.max(0, this.hintFor - dt)
+    // Keep simulation, input and the 3D camera at display rate. Reuse the last
+    // overlay between paints unless a gesture or state transition needs it.
+    if (g.o.mobile && !g.top && !this.invalid && !g.view.cut && !this.stick && !this.owned.size) {
+      if (g.now < this.nextOverlay) return
+      this.nextOverlay = g.now + 1 / 30
+    }
     // Idle menus only animate a fine focus glint. Never reduce the update
     // rate of live props, gestures, subtitles, camera feedback or gameplay.
     if (

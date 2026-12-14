@@ -60,5 +60,7 @@ await build({
   ],
 })
 
-fs.copyFileSync('cli/android/GameActivity.java', 'dist/cli/GameActivity.java')
+for (const file of ['GameActivity.java', 'ChromeActivity.java']) {
+  fs.copyFileSync('cli/android/' + file, 'dist/cli/' + file)
+}
 console.log('Built web-fps-engine into dist/')

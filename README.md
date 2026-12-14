@@ -49,3 +49,37 @@ or WebGL 2 according to device capabilities. The shell has no Internet
 permission and serves the bundled page at a stable local HTTPS origin for
 DOM storage. Test saves, touch input and rendering on the target device.
 Set `WFE_ANDROID_TEST=1` with a test keystore to include the SDK integration test.
+
+### Android WebGPU and Vulkan
+
+The default WebView launcher requests the fastest display mode at the current
+resolution. On devices with an older WebView, build a separate Chrome edition
+to use Android Chrome's WebGPU implementation (Dawn with Vulkan on supported
+hardware). Chrome selects the driver and refresh rate. Three.js falls back to
+WebGL 2 when WebGPU initialization fails.
+
+```sh
+wfe android --runtime chrome --id com.example.game.gpu --name GameGPU --in build/game.html --out GameGPU.apk
+```
+
+The Chrome launcher needs INTERNET permission for a temporary loopback socket.
+It serves only the packaged HTML on 127.0.0.1 with a random launch path, for
+up to 60 seconds. Launch the APK again to reload after that window. Chrome
+stores saves separately from WebView. Export existing saves before switching
+editions. If Chrome cannot launch, the APK opens its embedded WebView.
+
+EchoLab's Android Auto profile targets up to 2,592,000 scene pixels
+(2400 × 1080 on a fullscreen 20:9 display), with no dynamic scaling. Tap to
+enter fullscreen. Auto skips planar reflections and bump sampling, reduces
+bloom and beam sampling, and limits idle HUD repainting to 30 Hz. High restores
+reflections. The performance overlay reports the active browser API, frame
+intervals and scene dimensions. P99 covers up to 600 recent gameplay frames.
+For a 120 Hz test, check the 8.33 ms frame budget while turning and moving
+through rooms after warm-up. Use actual display measurements for presentation
+timing. The desktop regression test covers both backends and all four presets.
+
+```sh
+cd example/echolab/template
+npm run build:qa
+node scripts/android-profile.mjs
+```

@@ -16,7 +16,7 @@ const HELP = `wfe — web-fps-engine CLI
 
 Usage:
   wfe build [--test] [--fast]        bundle + embed assets into one offline HTML file
-  wfe android --id com.example.game [--in game.html] [--out game.apk]
+  wfe android --id com.example.game [--in game.html] [--out game.apk] [--runtime webview|chrome]
   wfe subset                         subset configured fonts (or --in/--out for one file)
   wfe pack [--force]                 pack GLB/WebP sources from the config "pack" block
   wfe serve [dir|file] [--port N]    static server for test builds

@@ -9,6 +9,7 @@ const android = (...args) => spawnSync(process.execPath, ['dist/cli/index.js', '
 
 test('Android export rejects malformed arguments before building', () => {
   for (const [args, expected] of [
+    [['--id', 'org.example', '--runtime', 'unknown'], /runtime/],
     [['--id', 'bad/package'], /--id/],
     [['--id', 'org.example', '--version-code', '0'], /version-code/],
     [['--id', 'org.example', '--out', 'game.html'], /\.apk/],
@@ -20,7 +21,7 @@ test('Android export rejects malformed arguments before building', () => {
   }
 })
 
-test('Android export builds and verifies a signed APK', {
+for (const runtime of ['webview', 'chrome']) test('Android export builds and verifies ' + runtime, {
   skip: !process.env.WFE_ANDROID_TEST,
 }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apk test '))
@@ -29,7 +30,7 @@ test('Android export builds and verifies a signed APK', {
     const apk = path.join(dir, 'game.apk')
     fs.writeFileSync(html, '<!doctype html><title>Test</title>')
     const result = android('--id', 'org.example.demo', '--name', 'A & B', '--in', html, '--out', apk,
-      '--icon', 'example/echolab/icon.xml')
+      '--runtime', runtime, '--icon', 'example/echolab/icon.xml')
     assert.equal(result.status, 0, result.stderr)
     const bytes = fs.readFileSync(apk)
     for (const entry of ['classes.dex', 'AndroidManifest.xml', 'assets/index.html', 'resources.arsc']) {

@@ -877,9 +877,12 @@ function escapeXml(s) {
 async function runAndroid(args) {
   const id = flagStr(args, "id");
   if (!id || !/^[a-zA-Z][\w]*(?:\.[a-zA-Z][\w]*)+$/.test(id)) throw new CliError("Expected --id com.example.game");
-  for (const option of ["in", "out", "name", "version-code", "version", "icon", "config"]) {
+  for (const option of ["in", "out", "name", "version-code", "version", "icon", "config", "runtime"]) {
     if (args.flags[option] === true || args.flags[option] === "") throw new CliError("Expected a value for --" + option);
   }
+  const runtime = flagStr(args, "runtime", "webview");
+  if (runtime !== "webview" && runtime !== "chrome") throw new CliError("Expected --runtime webview or chrome");
+  const chrome = runtime === "chrome";
   const code = flagStr(args, "version-code", "1");
   if (!/^[1-9]\d*$/.test(code) || Number(code) > 21e8) throw new CliError("Invalid --version-code");
   const label = flagStr(args, "name", id.split(".").pop());
@@ -913,6 +916,7 @@ async function runAndroid(args) {
     fs4.mkdirSync(path4.join(dir, "assets"));
     fs4.copyFileSync(input, path4.join(dir, "assets/index.html"));
     fs4.copyFileSync(new URL("./GameActivity.java", import.meta.url), path4.join(dir, "GameActivity.java"));
+    if (chrome) fs4.copyFileSync(new URL("./ChromeActivity.java", import.meta.url), path4.join(dir, "ChromeActivity.java"));
     if (icon) {
       fs4.mkdirSync(path4.join(dir, "res/drawable"), { recursive: true });
       fs4.copyFileSync(icon, path4.join(dir, "res/drawable/icon" + path4.extname(icon).toLowerCase()));
@@ -921,10 +925,12 @@ async function runAndroid(args) {
     fs4.writeFileSync(path4.join(dir, "AndroidManifest.xml"), `<manifest xmlns:android="http://schemas.android.com/apk/res/android"
       package="${id}" android:versionCode="${code}" android:versionName="${escapeXml(version)}">
       <uses-sdk android:minSdkVersion="${min}" android:targetSdkVersion="${api}"/>
+      ${chrome ? '<uses-permission android:name="android.permission.INTERNET"/><uses-feature android:name="android.hardware.vulkan.level" android:required="false"/>' : ""}
       <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
       <application android:label="${escapeXml(label)}" android:hardwareAccelerated="true" ${icon ? 'android:icon="@drawable/icon"' : ""}
         android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
-        <activity android:name="dev.wfe.GameActivity" android:screenOrientation="sensorLandscape"
+        ${chrome ? '<activity android:name="dev.wfe.GameActivity" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize" android:exported="false"/>' : ""}
+        <activity android:name="dev.wfe.${chrome ? "ChromeActivity" : "GameActivity"}" android:screenOrientation="sensorLandscape"
           android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize">
           <intent-filter>
             <action android:name="android.intent.action.MAIN"/>
@@ -946,7 +952,7 @@ async function runAndroid(args) {
       "raw.apk",
       ...icon ? ["resources.zip"] : []
     );
-    run(path4.join(jdk, "javac"), "-source", "8", "-target", "8", "-bootclasspath", platform, "-d", "classes", "GameActivity.java");
+    run(path4.join(jdk, "javac"), "-source", "8", "-target", "8", "-bootclasspath", platform, "-d", "classes", "GameActivity.java", ...chrome ? ["ChromeActivity.java"] : []);
     run(path4.join(jdk, "jar"), "cf", "activity.jar", "-C", "classes", ".");
     run(java, "-cp", path4.join(tools, "lib/d8.jar"), "com.android.tools.r8.D8", "--lib", platform, "--min-api", String(min), "activity.jar");
     run(path4.join(jdk, "jar"), "uf", "raw.apk", "classes.dex");
@@ -2094,7 +2100,7 @@ var HELP = `wfe \u2014 web-fps-engine CLI
 
 Usage:
   wfe build [--test] [--fast]        bundle + embed assets into one offline HTML file
-  wfe android --id com.example.game [--in game.html] [--out game.apk]
+  wfe android --id com.example.game [--in game.html] [--out game.apk] [--runtime webview|chrome]
   wfe subset                         subset configured fonts (or --in/--out for one file)
   wfe pack [--force]                 pack GLB/WebP sources from the config "pack" block
   wfe serve [dir|file] [--port N]    static server for test builds
