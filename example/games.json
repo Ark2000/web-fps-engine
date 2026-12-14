@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "games": [
+    {
+      "slug": "after-closing",
+      "url": "https://ark2000.github.io/after-closing/",
+      "title_zh": "闭店之后",
+      "title_en": "After Closing",
+      "sub_zh": "金海广场 · 2008",
+      "sub_en": "Jinhai Plaza · 2008",
+      "color": "#151620",
+      "repository": "https://github.com/Ark2000/after-closing",
+      "cover": "covers/after-closing.webp"
+    },
+    {
+      "slug": "the-banquet",
+      "url": "https://ark2000.github.io/the-banquet/",
+      "title_zh": "赴宴",
+      "title_en": "The Banquet",
+      "sub_zh": "广西 · 1968",
+      "sub_en": "Guangxi · 1968",
+      "color": "#1a1510",
+      "repository": "https://github.com/Ark2000/the-banquet",
+      "cover": "covers/the-banquet.webp"
+    },
+    {
+      "slug": "the-last-bell",
+      "url": "https://ark2000.github.io/the-last-bell/",
+      "title_zh": "末班鐘聲",
+      "title_en": "The Last Bell",
+      "sub_zh": "台湾 · 2003",
+      "sub_en": "Taiwan · 2003",
+      "color": "#0d1a1c",
+      "repository": "https://github.com/Ark2000/the-last-bell",
+      "cover": "covers/the-last-bell.webp"
+    },
+    {
+      "slug": "the-last-signal",
+      "url": "https://ark2000.github.io/the-last-signal/",
+      "title_zh": "最后的信号",
+      "title_en": "The Last Signal",
+      "sub_zh": "地下监听站 · 06 号",
+      "sub_en": "Orpheus Station · #06",
+      "color": "#0b1416",
+      "repository": "https://github.com/Ark2000/the-last-signal",
+      "cover": "covers/the-last-signal.webp"
+    }
+  ]
+}
