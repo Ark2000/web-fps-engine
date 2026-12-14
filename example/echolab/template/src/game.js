@@ -13,6 +13,7 @@ import {
   damp,
   MASK_SIGHT,
 } from 'web-fps-engine'
+import { HeavyDoor } from './heavy-door.js'
 import { HZ, BODY, REEL, SAVE, PLAYER, CAMERA } from './profile.js'
 import { Lab } from './lab.js'
 import { Controls } from './controls.js'
@@ -239,7 +240,7 @@ export class Game {
     this.bath = new HoldProgress(2.62, 3.34)
     this.develop = s.progress.photo ? 1 : 0
     this.developHeld = false
-    this.slidingDoor = new LinearTravel({ metres: SLIDE.travel, pixels: 312, follow: 23 }, s.progress.door)
+    this.slidingDoor = new HeavyDoor(s.progress.door)
     this.drawer = new LinearTravel(
       { metres: DRAWER.travel, pixels: 179, follow: 29, assist: 6.89, loudSpeed: 1.17 },
       s.progress.drawer,

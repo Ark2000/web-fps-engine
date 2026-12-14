@@ -59,7 +59,7 @@ struct Chart { rect:vec4f, origin:vec4f, u:vec4f, v:vec4f, normal:vec4f }
 @group(0) @binding(13) var<storage,read> charts:array<Chart>;
 @group(0) @binding(14) var portal:texture_2d<f32>;
 @group(0) @binding(15) var<uniform> fixtures:array<Light,14>;
-@group(0) @binding(16) var keyLight:texture_2d<u32>;
+@group(0) @binding(16) var keyLight:texture_2d<f32>;
 
 const UNLIT=1u;
 const GLASS=2u;
@@ -91,11 +91,7 @@ struct Rigid {
   @builtin(instance_index) id:u32,
 }
 fn objectPosition(o:ObjectData, p:vec3f)->vec3f {
-  var w=(o.world*vec4f(p,1)).xyz;
-  // Geometry entering the jamb is hidden in the same sealed pocket in
-  // every view, including the projector and the reflected camera.
-  if((u32(o.material.w) & POCKET)!=0u){w.x=max(w.x,-1.379);}
-  return w;
+  return (o.world*vec4f(p,1)).xyz;
 }
 @vertex fn vsOccluder(@location(0) local:vec4f)->@builtin(position) vec4f {
   var p=local.xyz;
@@ -105,8 +101,17 @@ fn objectPosition(o:ObjectData, p:vec3f)->vec3f {
   return clip;
 }
 @fragment fn fsDepth()->@location(0) vec4f { return vec4f(0); }
-@vertex fn vsShadow(v:Vertex)->@builtin(position) vec4f {
-  return shadowPosition(objectPosition(objects[v.id],v.p));
+struct MovingDepth {
+  @builtin(position) clip:vec4f,
+  @location(0) clearance:f32,
+}
+@vertex fn vsShadow(v:Vertex)->MovingDepth {
+  let o=objects[v.id];
+  let p=objectPosition(o,v.p);
+  return MovingDepth(shadowPosition(p),select(1.0,p.x+1.379,(u32(o.material.w)&POCKET)!=0u));
+}
+@fragment fn fsMovingDepth(s:MovingDepth) {
+  if(s.clearance<0.0){discard;}
 }
 @vertex fn vsFixedShadow(@location(0) world:vec3f)->@builtin(position) vec4f {
   return shadowPosition(world);
@@ -145,7 +150,7 @@ fn falloff2(d2:f32,r:f32)->f32 {
   return square(saturate(1.0-square(d2/(r*r))));
 }
 fn apertureThrough(p:vec3f,q:vec3f,plane:f32,halfWidth:f32,height:f32)->f32 {
-  if((p.z-plane)*(q.z-plane)>=0.0){return 1.0;}
+  if(abs(p.z-plane)<.0001 || (p.z-plane)*(q.z-plane)>=0.0){return 1.0;}
   let hit=mix(p.xy,q.xy,vec2f((plane-p.z)/(q.z-p.z)));
   return smoothstep(0.0,.041,min(halfWidth-abs(hit.x),height-hit.y));
 }
@@ -176,7 +181,7 @@ struct BakeSample {
   @location(0) world:vec3f,
   @location(1) normal:vec3f,
 }
-struct BakeResult { @location(0) rgb:vec4f, @location(1) coefficient:vec4f, @location(2) gate:vec4f, @location(3) key:u32 }
+struct BakeResult { @location(0) rgb:vec4f, @location(1) coefficient:vec4f, @location(2) gate:vec4f, @location(3) key:vec4f }
 @vertex fn vsBake(@builtin(vertex_index) i:u32,@builtin(instance_index) index:u32)->BakeSample{
   let c=charts[index];
   let q=array<vec2f,6>(vec2f(0,0),vec2f(1,0),vec2f(0,1),vec2f(0,1),vec2f(1,0),vec2f(1,1))[i]*c.rect.zw;
@@ -189,8 +194,8 @@ struct BakeResult { @location(0) rgb:vec4f, @location(1) coefficient:vec4f, @loc
   let n=s.normal;
   var value=vec3f(0);
   var weights=vec4f(0);
-  var strongest=0.0;
-  var key=0.0;
+  // Interpolate a continuous irradiance-weighted direction across lamp boundaries.
+  var moment=vec3f(0);
   var moving=false;
   var transfer=vec3f(0);
   for(var i=0u;i<13u;i++){
@@ -202,7 +207,18 @@ struct BakeResult { @location(0) rgb:vec4f, @location(1) coefficient:vec4f, @loc
     if(d2>=r*r||dot(n,d)<=0.0){continue;}
     let cosine=saturate(dot(n,d)*inverseSqrt(d2));
     let bias=.0015+(.001+.004*(1.0-cosine))*sqrt(d2);
-    let visible=compareCube(-d+n*bias,i,bias)*visibility(p,q);
+    var coverage=compareCube(-d+n*bias,i,bias);
+    // Filter the desk lamp only during baking. Sample in the receiver plane
+    // so the visibility reference follows the wall, even at grazing angles.
+    if(i==9u && n.z < -.99 && abs(p.z-8.257)<.03){
+      for(var j=0u;j<8u;j++){
+        let angle=f32(j)*.78539816;
+        let offset=vec3f(cos(angle),sin(angle),0)*.0055;
+        coverage+=compareCube(-d+n*bias+offset,i,bias);
+      }
+      coverage/=9.0;
+    }
+    let visible=coverage*visibility(p,q);
     if(visible<=0.0){continue;}
     var crosses=false;
     if((p.z+5.4)*(q.z+5.4)<0.0){
@@ -221,12 +237,12 @@ struct BakeResult { @location(0) rgb:vec4f, @location(1) coefficient:vec4f, @loc
       transfer[min(i,2u)]=factor*cosine;
     }else{value+=energy;}
     let score=max(energy.r,max(energy.g,energy.b));
-    if(score>strongest){strongest=score;key=f32(i);}
+    moment+=score*d*inverseSqrt(d2);
   }
   // Store a saturating square root so that the darkest coefficients
   // survive quantisation without clipping inverse-square highlights.
   let compressed=sqrt(weights/(weights+vec4f(.64)));
-  return BakeResult(vec4f(value,1),compressed,vec4f(transfer,1),u32(key)+select(0u,16u,moving));
+  return BakeResult(vec4f(value,1),compressed,vec4f(transfer,1),vec4f(.5+.5*normalize(moment+n*.00001),select(0.0,1.0,moving)));
 }
 fn brdf(n:vec3f,v:vec3f,l:vec3f,base:vec3f,f0:vec3f,rough:f32)->vec3f{
   let nl=saturate(dot(n,l));
@@ -281,20 +297,22 @@ struct Curve {
 fn lightingAt(p:vec3f,coords:vec2f,corner:bool)->Incoming {
   let uv=abs(coords);
   let at=vec2i(uv*vec2f(textureDimensions(keyLight)));
-  let key=textureLoad(keyLight,at,0).r;
+  var key:vec4f;
   var energy:vec3f;
   var k:vec4f;
   if(corner){
+    key=textureLoad(keyLight,at,0);
     energy=textureLoad(permanent,at,0).rgb;
     k=textureLoad(switched,at,0);
   }else{
+    key=textureSampleLevel(keyLight,linearClamp,uv,0.0);
     energy=textureSampleLevel(permanent,linearClamp,uv,0.0).rgb;
     k=textureSampleLevel(switched,linearClamp,uv,0.0);
   }
   var coeff=.64*k*k/max(vec4f(.001),1.0-k*k);
   var incident=energy*view.right.w+coeff.r*fixtures[7].energy.rgb;
-  if(key>=16u){
-    let crossLight=textureLoad(portal,at,0).rgb;
+  if(key.a>0.0){
+    let crossLight=textureSampleLevel(portal,linearClamp,uv,0.0).rgb;
     incident+=fixtures[0].energy.rgb*crossLight.r*visibility(p,fixtures[0].position.xyz)
              +fixtures[1].energy.rgb*crossLight.g*visibility(p,fixtures[1].position.xyz)
              +fixtures[3].energy.rgb*crossLight.b*visibility(p,fixtures[3].position.xyz);
@@ -302,7 +320,7 @@ fn lightingAt(p:vec3f,coords:vec2f,corner:bool)->Incoming {
     coeff.a*=visibility(p,fixtures[11].position.xyz);
   }
   incident+=coeff.b*fixtures[10].energy.rgb+coeff.a*fixtures[11].energy.rgb;
-  return Incoming(vec4f(incident,coeff.g),normalize(fixtures[key&15u].position.xyz-p));
+  return Incoming(vec4f(incident,coeff.g),normalize(key.rgb*2.0-1.0));
 }
 @vertex fn vsCurve(v:Rigid)->Curve {
   let s=flatSurface(v);
@@ -380,6 +398,7 @@ fn shade(s:Surface,front:bool,masked:bool,baked:bool,wet:bool,incoming:Incoming)
   let bumpGain=select(.43,.18,wood||(flags&FLOOR)!=0u);
   let slope=grad*(o.material.y*bumpGain*sign(denom)/max(abs(denom),1e-10));
   let n=normalize(normal-slope*inverseSqrt(1.0+dot(slope,slope)*42.0));
+  if((flags&POCKET)!=0u && p.x < -1.379){discard;}
   if(masked && alpha<o.material.z){discard;}
   var result=base;
   if(baked||(flags&UNLIT)==0u){

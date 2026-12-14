@@ -56,6 +56,7 @@ export class Shadows {
     const graph=device.createPipelineLayout({bindGroupLayouts:[layout]})
     const pipeline=(entryPoint,format)=>device.createRenderPipeline({label:entryPoint,layout:graph,
       vertex:{module:mod,entryPoint,buffers:[format]},
+      fragment:entryPoint==='vsShadow'?{module:mod,entryPoint:'fsMovingDepth',targets:[]}:undefined,
       primitive:{topology:'triangle-list',cullMode:'none'},
       depthStencil:{depthWriteEnabled:true,depthCompare:'less',format:'depth32float'}})
     this.pipe=pipeline('vsShadow',vertexFormat)

@@ -95,7 +95,9 @@ export function chartsFor(bank,items,density=30) {
       if(z2-z1>.001||x2-x1<.00001||y2-y1<.00001)continue
       const surface=(x2-x1)*(y2-y1)
       if(surface<.00016)continue
-      const rate=density*((e.flags&8)?1.6:surface>2?1.22:1)
+      // Keep the desk lamp's thin linkage legible on the wall behind it.
+      const deskWall=Math.abs(normal.z)>.99 && Math.abs(z1+8.257)<.03 && surface>1
+      const rate=deskWall?180:density*((e.flags&8)?1.6:surface>2?1.22:1)
       const w=Math.ceil((x2-x1)*rate)+2,h=Math.ceil((y2-y1)*rate)+2
       // One-pixel gutters sample the actual irradiance on the plane.
       const origin=u.clone().multiplyScalar(x1-1/rate).addScaledVector(v,y1-1/rate).addScaledVector(normal,z1)
@@ -180,7 +182,7 @@ export class Lightmap {
     this.charts=buffer(d,'light chart bases',data.byteLength,GPUBufferUsage.STORAGE)
     d.queue.writeBuffer(this.charts,0,data)
     this.fixed=texture(d,'permanent diffuse',width,height,r.hdrFormat)
-    this.key=texture(d,'dominant light',width,height,'r8uint')
+    this.key=texture(d,'incident direction and gate',width,height,'rgba8unorm')
     this.control=texture(d,'switched irradiance coefficients',width,height,'rgba8unorm')
     this.portal=texture(d,'irradiance through the moving door',width,height,r.hdrFormat)
     this.a=this.fixed.createView()

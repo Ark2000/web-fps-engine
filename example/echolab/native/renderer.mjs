@@ -63,7 +63,7 @@ export class Renderer {
       {sampler:{type:'comparison'}},tex,{sampler:{},visibility:V|F},tex,{texture:{sampleType:'depth'}},
       {binding:11,visibility:V|F,...tex},
       {binding:12,visibility:V|F,...tex},{binding:14,visibility:V|F,...tex},
-      {binding:15,visibility:V|F,buffer:{type:'uniform'}},{binding:16,visibility:V|F,texture:{sampleType:'uint'}}
+      {binding:15,visibility:V|F,buffer:{type:'uniform'}},{binding:16,visibility:V|F,...tex}
     ])
     this.textures=new TextureLibrary(d,this.materialLayout)
     this.bank=new MeshBank(d,api,this.textures)
