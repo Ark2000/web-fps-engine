@@ -1,6 +1,7 @@
 import { CanvasSurface, SystemUI } from 'web-fps-engine/ui'
 import { createOptics } from './optics.js'
 import { mediaReady } from './art.js'
+import { MobilePass } from './mobile-pass.js'
 import { Game } from './game.js'
 import { overlays } from './ui/hud.js'
 import { station } from './guide.js'
@@ -138,10 +139,18 @@ async function start() {
     interfaceReady,
   ])
   if (o.mobile && document.fullscreenEnabled) {
-    document.addEventListener('pointerup', () => {
-      document.documentElement.requestFullscreen({ navigationUI: 'hide' })
-        .then(() => screen.orientation.lock('landscape')).catch(() => {})
-    }, { once: true })
+    // The menu consumes pointer events during window capture. Request fullscreen
+    // on the first gesture before the menu gets it, including a title selection.
+    window.addEventListener(
+      'pointerup',
+      () => {
+        document.documentElement
+          .requestFullscreen({ navigationUI: 'hide' })
+          .then(() => screen.orientation.lock('landscape'))
+          .catch(() => {})
+      },
+      { once: true, capture: true },
+    )
   }
   loading('正在接通监听设备', 0.56)
   await new Promise(requestAnimationFrame)
@@ -156,7 +165,33 @@ async function start() {
     loading('正在冲印第一帧', 0.84)
     await new Promise(requestAnimationFrame)
     prepareNotice(game)
-    firstFrame(o, game.lab, game.body.root)
+    if (o.engine.backend === 'webgpu') {
+      o.prepareFast = async () => {
+        if (o.fast || o.preparing) return
+        o.preparing = true
+        const device = o.engine.renderer.backend.device
+        device.pushErrorScope('validation')
+        let pass
+        try {
+          pass = new MobilePass(game)
+          if (game.profile.direct) pass.render()
+        } catch (error) {
+          console.warn('Mobile renderer unavailable', error)
+          pass?.dispose()
+          pass = null
+        }
+        const issue = await device.popErrorScope()
+        if (issue) {
+          console.warn('Mobile renderer validation failed', issue.message)
+          pass?.dispose()
+        } else if (pass) {
+          o.fast = pass
+          o.engine.add({ dispose: () => pass.dispose() })
+        }
+      }
+    }
+    if (game.profile.direct) await o.prepareFast?.()
+    if (!o.fast || !game.profile.direct) firstFrame(o, game.lab, game.body.root)
     const queue = o.engine.renderer.backend.device?.queue
     if (queue?.onSubmittedWorkDone) await queue.onSubmittedWorkDone()
   }

@@ -51,6 +51,8 @@ import {
 import { station, rehearsal, nextStation } from './guide.js'
 import { Interface } from './interface.js'
 
+import { resolveQuality } from './quality.js'
+
 const sensoryModes = ['torch', 'lantern', 'lighter', 'scope']
 const safePose = { x: 0.3, z: 5.44, yaw: 0, pitch: -0.06, crouch: false }
 const freshMotion = () => ({
@@ -68,6 +70,13 @@ export class Game {
     this.store = stores(__QA__ ? 'echo.lab.test' : SAVE.prefix, undefined, (snap) => this.canRestore(snap))
     const savedSettings = this.store.settings.load()
     this.settings = cleanSettings(savedSettings)
+    // Migrate the earlier auto / low / medium / high menu once.
+    if (!savedSettings?.graphics) {
+      const old = savedSettings?.quality
+      this.settings.quality = old === 'high' ? 'ultra' : old === 'low' ? 'low' : o.mobile ? 'medium' : 'high'
+      if (old === 'medium') this.settings.graphics.scale = o.mobile ? 0.85 : 0.932
+    }
+    this.profile = resolveQuality(this.settings, o)
     if (o.mobile && savedSettings?.showPerformance == null) this.settings.showPerformance = true
     const checked = this.store.checks.load()
     this.checked = new Set(Array.isArray(checked) ? checked.filter(station) : [])
@@ -185,10 +194,14 @@ export class Game {
     this.input.applyKeys(s.bindings)
     this.input.gain = s.sensitivity
     this.input.invertY = s.invert
-    this.o.settings(s)
+    const previous = this.profile
+    this.profile = resolveQuality(s, this.o)
+    this.o.settings({ ...s, ...this.profile })
     this.sound.settings(s)
     this.setGeometry()
-    const mirror = this.o.mobile ? s.quality === 'high' : s.quality !== 'low'
+    if (this.profile.direct) this.o.prepareFast?.()
+    if (previous && previous.hudDpr !== this.profile.hudDpr) this.ui.resize()
+    const mirror = this.profile.mirror
     this.lab.floor.reflection.enabled = mirror
     this.lab.floor.strength.value = mirror ? 0.58 : 0
     this.store.settings.save(s)
@@ -1441,6 +1454,10 @@ export class Game {
     if (!inRoom && !this.ui.needRender) return
     this.ui.needRender = false
     const o = this.o
+    if (o.fast && this.profile?.direct) {
+      o.fast.render()
+      return
+    }
     o.cameraLight(this.lab.flash)
     this.lab.floor.render(
       o,

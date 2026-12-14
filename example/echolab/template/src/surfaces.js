@@ -30,7 +30,7 @@ export function wetFloor(lab, quality) {
   m.map = M.ground.map
   m.roughness = 0.329
   m.metalness = 0.31
-  m.bumpMap = M.ground.bumpMap
+  m.bumpMap = M.ground.map
   m.bumpScale = 0.024
   m.emissiveNode = Fn(() => {
     const coord = uv()

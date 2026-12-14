@@ -21,8 +21,8 @@ export const theme = createUITheme({
   reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
 })
 
-export function resizeSurface(s) {
-  s.resize(innerWidth, innerHeight, Math.min(/Android/i.test(navigator.userAgent) ? 1.5 : 2.5, devicePixelRatio || 1))
+export function resizeSurface(s, maxDpr = 2.5) {
+  s.resize(innerWidth, innerHeight, Math.min(maxDpr, devicePixelRatio || 1))
   const style = getComputedStyle(s.canvas)
   const safe = {}
   for (const edge of ['top', 'left', 'right', 'bottom'])

@@ -1,57 +1,5 @@
-// A block holds 32 stable mesh slots. A visibility bitset is also the
-// exact key to a reusable D3D command bundle. Matrices and light data stay
-// live on the GPU. Textures and pipelines invalidate just their own block.
-export class Packets {
-  constructor(device,bank,record) {
-    this.device=device
-    this.bank=bank
-    this.record=record
-    this.output=[]
-    this.reset()
-  }
-  reset() {
-    this.cache=[]
-    this.bits=new Int32Array(0)
-  }
-  start(entries) {
-    if(this.entries!==entries || !this.bits.length) {
-      this.entries=entries
-      this.bits=new Int32Array(Math.ceil(entries.length/32))
-      this.cache=Array.from(this.bits,()=>({groups:new Map(),revision:-1}))
-    }else this.bits.fill(0)
-  }
-  include(e){this.bits[e.slot>>>5]|=1<<(e.slot&31)}
-  execute(pass,context) {
-    const list=this.output
-    list.length=0
-    for(let i=0;i<this.bits.length;i++){
-      let mask=this.bits[i]
-      if(!mask)continue
-      const set=this.cache[i],entries=this.entries
-      const revision=entries.revisions[i]
-      const cache=set.groups
-      if(revision!==set.revision){cache.clear();set.revision=revision}
-      let commands=cache.get(mask)
-      if(!commands){
-        const enc=this.device.createRenderBundleEncoder(this.record.layout)
-        this.bank.bind(enc)
-        this.record.begin(enc,context)
-        let left=mask
-        while(left!==0){
-          const bit=31-Math.clz32(left&-left)
-          const e=entries[(i<<5)+bit]
-          this.record.draw(enc,e,context)
-          left&=left-1
-        }
-        commands=enc.finish()
-        if(cache.size>=16)cache.delete(cache.keys().next().value)
-        cache.set(mask,commands)
-      }
-      list.push(commands)
-    }
-    if(list.length)pass.executeBundles(list)
-  }
-}
+import { Packets } from '../template/src/gpu-shared.mjs'
+export { Packets }
 
 export const worldPackets=(renderer,view,mirror)=>new Packets(renderer.device,renderer.bank,{
   layout:{colorFormats:[renderer.hdrFormat],depthStencilFormat:'depth32float'},

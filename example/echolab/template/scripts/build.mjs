@@ -36,6 +36,7 @@ const qa = process.argv.includes('--qa')
 const result = await build({
   entryPoints: ['src/main.js'],
   bundle: true,
+  loader: { '.wgsl': 'text' },
   minify: !qa,
   platform: 'browser',
   target: 'es2022',
@@ -51,11 +52,14 @@ const result = await build({
           // Chrome 127 predates WebGPU compatibility mode. Its depth loads
           // already return scalars and it only accepts the original flat syntax.
           const source = await fs.readFile(path, 'utf8')
+          const legacy = String.raw`/Android.*Chrome\/12[1-9]\./.test(navigator.userAgent)`
+          const flat = `(${legacy} ? '@interpolate(flat)' : '@interpolate(flat, either)')`
           const contents = source
-            .replaceAll('@interpolate(flat, either)', '@interpolate(flat)')
+            .replace('@interpolate(flat, either) vBaseArrayLayer', '${' + flat + '} vBaseArrayLayer')
+            .replace("' @interpolate(flat, either)'", "' ' + " + flat)
             .replace(
               "this.compatibilityMode = ! device.features.has( 'core-features-and-limits' );",
-              "this.compatibilityMode = !device.features.has('core-features-and-limits') && !/Android.*Chrome\\/12[1-9]\\./.test(navigator.userAgent);",
+              `this.compatibilityMode = !device.features.has('core-features-and-limits') && !${legacy};`,
             )
           return { contents, loader: 'js' }
         })
@@ -88,8 +92,10 @@ for (const marker of ['/*STYLE*/', '/*CODE*/', '</head>']) {
 }
 // The native file picker is invoked on demand. No markup is used for menu content.
 const body = shell.match(/<body>([\s\S]*?)<script>/)?.[1]
-if (body?.replace(/<canvas\b[^>]*><\/canvas>/g, '').trim() !== '' ||
-    !['scene', 'hud'].every((id) => body.includes('id="' + id + '"'))) {
+if (
+  body?.replace(/<canvas\b[^>]*><\/canvas>/g, '').trim() !== '' ||
+  !['scene', 'hud'].every((id) => body.includes('id="' + id + '"'))
+) {
   throw Error('Echo Lab requires a scene and HUD canvas as its only visible surfaces')
 }
 const html = shell

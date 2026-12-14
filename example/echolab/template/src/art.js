@@ -232,8 +232,6 @@ export function material(color, rough = 0.65, metal = 0.08, type = '') {
     m.bumpScale = type === 'plaster' ? 0.009 : 0.017
     if (type === 'wood') m.roughnessMap = map
   }
-  // Preserve the colour texture while skipping derivative bump samples on mobile.
-  if (/Android/i.test(globalThis.navigator?.userAgent || '')) m.bumpMap = null
   mats.set(key, m)
   return m
 }

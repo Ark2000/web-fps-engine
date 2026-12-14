@@ -268,7 +268,7 @@ fn torchAt(p:vec3f,n:vec3f,v:vec3f,base:vec3f,f0:vec3f,rough:f32)->vec3f{
   let wrap=1.0+(.56-.95*saturate(dot(n,lightDir)))*.075625/(.075725+d2);
   let bias=.0011+.0019*depth*(1.0-saturate(dot(n,lightDir)));
   let referenceDepth=(1.0-.008/max(.001,depth-bias))*(16.0/15.992);
-  let shadowing=textureSampleCompareLevel(torchDepth,lampSampler,uv/depth+.5,referenceDepth);
+  let shadowing=select(1.0,textureSampleCompareLevel(torchDepth,lampSampler,uv/depth+.5,referenceDepth),view.up.w>0.0);
   let power=shadowing*wrap*cone*view.torch.w*falloff2(d2,16.0)/(1.0+d2/26.8324);
   return cookie*vec3f(1,.896,.738)*power*brdf(n,v,lightDir,base,f0,rough);
 }
@@ -357,7 +357,7 @@ fn roomLight(p:vec3f,n:vec3f,v:vec3f,albedo:vec3f,metal:f32,rough:f32,model:bool
     let l=toLight*inverseSqrt(d2);
     let cosine=saturate(dot(n,l));
     let bias=.0015+(.001+.004*(1.0-cosine))*sqrt(d2);
-    let shadowing=compareCube(-toLight+n*bias,i,bias)*visibility(p,q);
+    let shadowing=select(1.0,compareCube(-toLight+n*bias,i,bias),view.up.w>0.0)*visibility(p,q);
     if(shadowing<=0.0){continue;}
     var energy=shadowing*falloff2(d2,r);
     if(light.energy.a==2.0){
@@ -396,7 +396,7 @@ fn shade(s:Surface,front:bool,masked:bool,baked:bool,wet:bool,incoming:Incoming)
   // height slope so a single grain cannot redirect an entire specular lobe.
   let wood=(flags&ROUGH_MAP)!=0u;
   let bumpGain=select(.43,.18,wood||(flags&FLOOR)!=0u);
-  let slope=grad*(o.material.y*bumpGain*sign(denom)/max(abs(denom),1e-10));
+  let slope=grad*(o.material.y*view.forward.w*bumpGain*sign(denom)/max(abs(denom),1e-10));
   let n=normalize(normal-slope*inverseSqrt(1.0+dot(slope,slope)*42.0));
   if((flags&POCKET)!=0u && p.x < -1.379){discard;}
   if(masked && alpha<o.material.z){discard;}

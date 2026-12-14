@@ -9,7 +9,7 @@ export async function performanceTest({ gl = false, width = 1440, height = 810 }
     })
     await page.waitForFunction(() => qa.s.elapsed > 1.4, null, { timeout: 45000 })
     const record = {}
-    for (const quality of ['auto', 'medium', 'low']) {
+    for (const quality of ['ultra', 'high', 'medium', 'low']) {
       for (const light of ['none', 'torch']) {
         const key = quality + '-' + light
         await read(

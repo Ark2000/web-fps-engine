@@ -68,11 +68,13 @@ up to 60 seconds. Launch the APK again to reload after that window. Chrome
 stores saves separately from WebView. Export existing saves before switching
 editions. If Chrome cannot launch, the APK opens its embedded WebView.
 
-EchoLab's Android Auto profile targets up to 2,592,000 scene pixels
+EchoLab's Android **medium** profile targets up to 2,592,000 scene pixels
 (2400 × 1080 on a fullscreen 20:9 display), with no dynamic scaling. Tap to
-enter fullscreen. Auto skips planar reflections and bump sampling, reduces
-bloom and beam sampling, and limits idle HUD repainting to 30 Hz. High restores
-reflections. The performance overlay reports the active browser API, frame
+enter fullscreen. On WebGPU, **medium** and **low** reuse GPU render
+bundles and draw directly to the canvas. They use simplified lighting without
+dynamic shadow maps, reflections, bump mapping or a full-screen post pass.
+**ultra** selects the Three.js pipeline with reflections, exposure, lens controls
+and bloom. The HUD reuses unchanged frames. The performance overlay reports the active browser API, frame
 intervals and scene dimensions. P99 covers up to 600 recent gameplay frames.
 For a 120 Hz test, check the 8.33 ms frame budget while turning and moving
 through rooms after warm-up. Use actual display measurements for presentation

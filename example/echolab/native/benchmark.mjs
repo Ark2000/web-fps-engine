@@ -18,7 +18,7 @@ export const stages=[
   {id:'lighter',pose:[.18,-6.56,.47,-.13],sweep:374,tilt:68,strafe:true,mode:'lighter',open:true,blackout:true},
   {id:'passage',pose:[.32,-7.8,2.86,-.08],sweep:221,tilt:74,strafe:true,mode:'torch',open:true,actor:true},
 ]
-export const inputs=['lab.bundle.mjs','world.wgsl','post.wgsl','mirror.mjs','gpu.mjs','lights.mjs','post.mjs','resources.mjs','renderer.mjs',
+export const inputs=['../template/src/gpu-shared.mjs','lab.bundle.mjs','world.wgsl','post.wgsl','mirror.mjs','gpu.mjs','lights.mjs','post.mjs','resources.mjs','renderer.mjs',
     'run.mjs','benchmark.mjs','metrics.mjs','platform.mjs','packets.mjs','occlusion.mjs','window.mjs','exercise.mjs','slices.mjs','split.mjs','lightmap.mjs','hud.mjs','pad.mjs','capture.mjs','timer.mjs','save-dialog.mjs','package.json']
 export function fingerprint() {
   const h=createHash('sha256')

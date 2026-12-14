@@ -141,7 +141,7 @@ export class LabView {
   optics() {
     if (this.paused) return
     const g = this.g
-    const target = g.cameraMode === 'body' && !this.focus && !g.hidden ? g.settings.lens : 0
+    const target = g.cameraMode === 'body' && !this.focus && !g.hidden ? g.profile.lens : 0
     g.o.fx.lens.value = this.motion.active
       ? mix(this.lensStart, target, this.motion.weight)
       : target * (1 - g.sequence.weight)

@@ -42,7 +42,7 @@ export async function doorShadow(d, modes, save, expect) {
   await place(0.2, -4.29, 0, 0)
   const settings = await read(() => {
     const { quality, grain } = qa.settings
-    qa.settings.quality = 'low'
+    qa.settings.quality = 'high'
     qa.settings.grain = 0
     qa.applySettings()
     return { quality, grain }

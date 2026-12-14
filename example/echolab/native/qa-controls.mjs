@@ -154,11 +154,11 @@ try{
     check('Light '+id,g.s.kit.mode===id)
     await shot(id)
   }
-  for(const quality of ['low','medium','high','auto']){
+  for(const quality of ['low','medium','ultra','high']){
     g.settings.quality=quality
     g.applySettings()
     await advance()
-    check('Native scale '+quality,r.main.hdr.width===1280&&r.main.hdr.height===800&&!!r.stats.mirrorDraws===(quality!=='low'))
+    check('Native scale '+quality,r.main.hdr.width===Math.round(1280*g.profile.scale)&&r.main.hdr.height===Math.round(800*g.profile.scale)&&!!r.stats.mirrorDraws===g.profile.mirror)
   }
   await press('KeyG',.27)
   check('Guide opens',g.top==='guide')

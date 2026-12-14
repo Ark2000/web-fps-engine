@@ -23,7 +23,7 @@ export class Interface {
     this.canvas = g.o.engine.canvas
     this.surface = new CanvasSurface(document.getElementById('hud'), (e) => this.event(e))
     this.system = new SystemUI(this.surface, (a) => this.command(a), theme)
-    resizeSurface(this.surface)
+    resizeSurface(this.surface, this.g.profile?.hudDpr)
     this.stage = new Stage(this)
     this.needRender = true
     this.suspended = true
@@ -245,9 +245,16 @@ export class Interface {
     if (id.startsWith('note')) g.strike(Number(id.slice(-1)) + 1)
   }
   command({ id, value }) {
-    if (id.startsWith('setting:')) {
+    if (id.startsWith('graphics:')) {
+      if (this.g.top !== 'settings' || value === undefined) return
+      const key = id.slice(9)
+      this.g.settings.graphics = { ...this.g.settings.graphics, [key]: value }
+      this.g.applySettings()
+      this.refresh()
+    } else if (id.startsWith('setting:')) {
       const key = id.slice(8)
       if (this.g.top === 'settings' && value !== undefined && value !== this.g.settings[key]) {
+        if (key === 'quality') this.g.settings.graphics = {}
         this.g.settings[key] = value
         this.g.applySettings()
         this.refresh()
@@ -367,6 +374,24 @@ export class Interface {
       if (width < 510 && height < 510) q.subtitle = undefined
     }
     q.input = this.input
+    if (
+      g.profile?.direct &&
+      !g.top &&
+      !this.invalid &&
+      !this.stick &&
+      !this.owned.size &&
+      !g.view.cut &&
+      !g.view.cover &&
+      !g.view.holding &&
+      !g.sequence.isPlaying &&
+      !g.compare &&
+      !this.grip &&
+      g.o.fx.night.value < 0.001
+    ) {
+      const key = JSON.stringify([q, vitals(g), this.noticeText, this.performanceText])
+      if (this.lastOverlay === key) return
+      this.lastOverlay = key
+    } else this.lastOverlay = null
     if (g.o.native && g.o.native.reuseHUD(this, q, !g.top ? vitals(g) : '')) return
     s.begin()
     try {
@@ -402,7 +427,7 @@ export class Interface {
   }
   resize() {
     this.cancel()
-    resizeSurface(this.surface)
+    resizeSurface(this.surface, this.g.profile?.hudDpr)
     this.stage.resize()
     this.needRender = true
     this.refresh()
@@ -421,8 +446,11 @@ export class Interface {
           this.nextPercentile = now + 1000
         }
         this.playFrames = (this.playFrames || 0) + 1
-        this.performanceText = g.o.engine.backend.toUpperCase() + '   ' +
-          this.meter.sample(renderWidth, renderHeight, now) + this.tail
+        this.performanceText =
+          g.o.engine.backend.toUpperCase() +
+          '   ' +
+          this.meter.sample(renderWidth, renderHeight, now) +
+          this.tail
       } else if (this.performanceText) {
         this.meter.reset()
         this.playFrames = 0
@@ -442,7 +470,7 @@ export class Interface {
     } else if (!g.sequence.isPlaying) this.hintFor = Math.max(0, this.hintFor - dt)
     // Keep simulation, input and the 3D camera at display rate. Reuse the last
     // overlay between paints unless a gesture or state transition needs it.
-    if (g.o.mobile && !g.top && !this.invalid && !g.view.cut && !this.stick && !this.owned.size) {
+    if (g.profile?.direct && !g.top && !this.invalid && !g.view.cut && !this.stick && !this.owned.size) {
       if (g.now < this.nextOverlay) return
       this.nextOverlay = g.now + 1 / 30
     }

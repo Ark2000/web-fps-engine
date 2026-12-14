@@ -139,8 +139,16 @@ export function activate(ui, command) {
       break
     case 'bind':
       break
+    case 'resetPicture':
+      g.settings.graphics = {}
+      g.applySettings()
+      break
     case 'defaults':
-      Object.assign(g.settings, DEFAULT_SETTINGS, { bindings: {} })
+      Object.assign(g.settings, DEFAULT_SETTINGS, {
+        quality: g.o?.mobile ? 'medium' : 'high',
+        graphics: {},
+        bindings: {},
+      })
       g.applySettings()
       g.say('已恢复默认设置')
       break

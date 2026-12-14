@@ -1,3 +1,4 @@
+import { qualityLabels, cleanGraphics } from './quality.js'
 import { Inventory, SaveStore, clamp, damp } from 'web-fps-engine'
 import { PIN, HZ, NOTES, SIGNAL, LIGHT_SECONDS, BODY, SAVE } from './profile.js'
 export { PIN, HZ, NOTES }
@@ -153,7 +154,8 @@ export const DEFAULT_SETTINGS = {
   autoExposure: true,
   bloom: true,
   grain: 0.62,
-  quality: 'auto',
+  quality: 'high',
+  graphics: {},
   fov: 61,
   subtitles: true,
   hints: true,
@@ -377,13 +379,14 @@ export function cleanSettings(s) {
         : k === 'camera'
           ? value === 'body' || value === 'classic'
           : k === 'quality'
-            ? ['auto', 'low', 'medium', 'high'].includes(value)
+            ? typeof value === 'string' && Object.hasOwn(qualityLabels, value)
             : options[k]
               ? within(value, ...options[k])
               : boolean(value)
     )
       clean[k] = value
   }
+  clean.graphics = cleanGraphics(s?.graphics)
   clean.bindings = cleanKeys(s?.bindings)
   return clean
 }

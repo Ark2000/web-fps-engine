@@ -34,21 +34,4 @@ export async function moduleFor(device,file) {
   }
   return mod
 }
-export function bg(device,layout,resources) {
-  return device.createBindGroup({layout,entries:resources.flatMap((resource,binding)=>resource?[{binding,resource}]:[])})
-}
-export function buffer(device,label,size,usage) {
-  return device.createBuffer({label,size:Math.ceil(size/4)*4,usage:usage|GPUBufferUsage.COPY_DST})
-}
-export function texture(device,label,width,height,format='rgba16float',extra=0) {
-  return device.createTexture({label,size:[width,height],format,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|extra})
-}
-export const color=(view,clearValue=[0,0,0,0])=>({view,clearValue,loadOp:'clear',storeOp:'store'})
-export const zAttachment=view=>({view,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'})
-export const drawQuad=(enc,target,pipeline,bindGroup,timestampWrites)=>{
-  const pass=enc.beginRenderPass({colorAttachments:[color(target)],timestampWrites})
-  pass.setPipeline(pipeline)
-  pass.setBindGroup(0,bindGroup)
-  pass.draw(3)
-  pass.end()
-}
+export {bg,buffer,texture,color,zAttachment,drawQuad} from '../template/src/gpu-shared.mjs'

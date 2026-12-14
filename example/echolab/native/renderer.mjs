@@ -95,13 +95,17 @@ export class Renderer {
   }
   resize(w,h){
     const g=this.g
-    const quality=g.settings.quality
-    const ratio=quality==='high'?.5:quality==='medium'?.25:.3125
-    if(this.w===w&&this.h===h&&this.ratio===ratio)return
+    const ratio=g.profile.mirrorScale
+    const scale=g.profile.scale
+    const outputW=w,outputH=h
+    w=Math.max(1,Math.round(w*scale));h=Math.max(1,Math.round(h*scale))
+    g.o.pipeline.renderWidth=w;g.o.pipeline.renderHeight=h
+    if(this.w===outputW&&this.h===outputH&&this.ratio===ratio&&this.scale===scale&&this.finePost===g.profile.finePost)return
+    this.finePost=g.profile.finePost
     const device=this.device
     for(const t of this.targets)t.destroy()
     this.targets=[]
-    this.w=w;this.h=h;this.ratio=ratio
+    this.w=outputW;this.h=outputH;this.ratio=ratio;this.scale=scale
     const target=(name,w,h,fmt,flags)=>{
       const t=texture(device,name,w,h,fmt,flags)
       this.targets.push(t)
@@ -117,7 +121,7 @@ export class Renderer {
     configure(this.main,w,h,'scene')
     configure(this.mirror,Math.round(w*ratio),Math.round(h*ratio),'mirror')
     this.itemImage=this.hdrFormat==='rgba16float'?this.main.image:target('specimen alpha',w,h,'rgba16float').createView()
-    this.post.resize(w,h,this.main.image,this.main.z,this.itemImage,quality==='high')
+    this.post.resize(w,h,this.main.image,this.main.z,this.itemImage,this.finePost,outputW,outputH)
     const shadow=this.lights
     const projected=target('current reflected rays',this.mirror.w,this.mirror.h,this.hdrFormat).createView()
     this.history.resize(projected)
@@ -154,6 +158,7 @@ export class Renderer {
     }
     v.eye.set(e[12],sign*e[13],e[14]).toArray(m,16);m[19]=stage?0:g.o.scene.fog.density
     m[20]=e[0];m[21]=e[1]*sign;m[22]=e[2];m[23]=l.ceilingLight.intensity/l.ceilingLight.userData.base
+    m[27]=+g.profile.shadows;m[31]=+g.profile.bump
     m[24]=e[4];m[25]=e[5]*sign;m[26]=e[6]
     m[28]=-e[8];m[29]=-e[9]*sign;m[30]=-e[10]
     const c=l.fill.color,ground=l.fill.groundColor,k=l.fill.intensity
@@ -213,7 +218,7 @@ export class Renderer {
   }
   draw(output,dt,t,{hud=true,ts,finish}={}) {
     const {g,api,device,stats}=this
-    if((g.settings.quality||'auto')!==this.quality){
+    if(g.settings.quality!==this.quality||this.scale!==g.profile.scale||this.ratio!==g.profile.mirrorScale||this.finePost!==g.profile.finePost){
       this.quality=g.settings.quality
       this.resize(this.w,this.h)
     }
@@ -225,7 +230,7 @@ export class Renderer {
     const enc=device.createCommandEncoder()
     stats.depthDraws=stats.depthTris=stats.shadowDraws=stats.shadowTris=stats.mirrorDraws=stats.mirrorTris=stats.draws=stats.triangles=0
     stats.reprojected=false
-    stats.mirrorBudget=this.budget.update(drawScene&&!stage&&this.quality==='auto',dt)
+    stats.mirrorBudget=this.budget.update(drawScene&&!stage&&this.quality==='high',dt)
     if(!drawScene||stage||!g.lab.floor.reflection.enabled)this.history.valid=false
     if(drawScene){
       if(stage){

@@ -1,4 +1,5 @@
 import { performanceSetting } from 'web-fps-engine/ui'
+import { effects, ranges, qualityLabels } from '../quality.js'
 import { PRESET } from '../camera.js'
 import { actions, actionNames, keyName } from '../controls.js'
 import { act, back, percent } from './theme.js'
@@ -10,7 +11,6 @@ const tabs = [
   ['keys', '操作', 'controls'],
   ['access', '辅助', 'access'],
 ]
-const quality = { auto: '自动', low: '流畅', medium: '标准', high: '精细' }
 const crouch = { auto: '跟随镜头', hold: '按住', toggle: '点按' }
 const degrees = (n) => n + '°'
 
@@ -18,7 +18,15 @@ const degrees = (n) => n + '°'
 export function settings(ui) {
   const { g, panelTab, binding } = ui
   const s = g.settings
-  const row = (name, label, detail) => ({ id: 'setting:' + name, label, value: s[name], detail })
+  const row = (name, label, detail) => {
+    const graphic = name === 'finePost' || effects.includes(name) || Object.hasOwn(ranges, name)
+    return {
+      id: (graphic ? 'graphics:' : 'setting:') + name,
+      label,
+      value: graphic ? g.profile[name] : s[name],
+      detail,
+    }
+  }
   const range = (name, label, min, max, step, detail, format = percent) => ({
     ...row(name, label, detail),
     type: 'range',
@@ -40,25 +48,36 @@ export function settings(ui) {
   const body = s.camera === 'body'
   const groups = {
     optics: () => [
-      choice(
-        'quality',
-        '渲染档位',
-        quality,
-        g.o.mobile
-          ? '自动档最高 2400×1080，流畅档缩至 67%，标准档 85%，精细档开启地面镜像。'
-          : g.o.native
-          ? '保持窗口原生分辨率。流畅档关闭地面镜像，精细档提升镜像清晰度。'
-          : '自动档根据设备选择分辨率。流畅档会关闭地面镜像。',
-      ),
+      choice('quality', '画质预设', qualityLabels, '切换预设会重置下方自定义效果。单项调整会自动保存。'),
+      range('scale', '渲染比例', 0.5, 1.5, 0.01, '仅调节场景分辨率，界面保持清晰。'),
+      ...(!g.o.native
+        ? [
+            range('hudDpr', '界面像素比', 1, 3, 0.25, '限制界面像素比，最高为设备像素比。', (v) =>
+              v.toFixed(2),
+            ),
+          ]
+        : []),
+      toggle('shadows', '动态阴影', '光源照射物体时投射阴影。'),
+      toggle('mirror', '地面反射', '在潮湿地面显示场景镜像。'),
+      ...(g.o.native
+        ? [
+            range('mirrorScale', '反射分辨率', 0.125, 1, 0.0625, '单独调节地面反射的清晰度。'),
+            toggle('finePost', '精细后期', '提高遮蔽和泛光的采样分辨率。'),
+          ]
+        : []),
+      toggle('bump', '凹凸贴图', '显示表面细微起伏。'),
+      toggle('ao', '环境光遮蔽', '加深物体接触处的阴影。'),
+      toggle('beam', '体积光', '显示光束穿过空气的效果。'),
+      toggle('aberration', '色差', '模拟镜头边缘的颜色分离。'),
       performanceSetting(s.showPerformance),
       range('brightness', '感光度', 0.55, 1.85, 0.05, '调节曝光补偿，数值越高，画面越亮。'),
       toggle('autoExposure', '自动曝光', '暗处逐渐提亮，回到亮处时曝光回落。'),
       toggle('bloom', '高光泛光', '让高亮处泛起柔和光晕。'),
-      range('grain', '胶片颗粒', 0, 1, 0.05, '调整取景画面里的颗粒感。降低后，文字与细小纹理更易辨认。'),
-      ...(body
-        ? [range('lens', '广角畸变', 0, 1, 0.05, '调节随身镜头边缘的弯曲幅度，中央瞄准点保持不变。')]
-        : []),
-      toggle('film', '录像取景框', '显示录制标记与时间码，保留镜头边缘的暗角。'),
+      range('grain', '胶片颗粒', 0, 1, 0.05, '调整画面中的颗粒感。'),
+      range('lens', '广角畸变', 0, 1, 0.05, '调节随身镜头边缘的弯曲幅度。'),
+      range('vignette', '暗角', 0, 1, 0.01, '调节画面边缘的暗化程度。'),
+      toggle('film', '录像取景框', '显示录制标记与时间码。'),
+      { ...act('resetPicture', '重置当前预设', 'rotate'), type: 'action', detail: '撤销本预设的单项调整。' },
     ],
     body: () => [
       choice('camera', '镜头模式', PRESET, '原版镜头更稳定。随身记录镜头会随步态与转身摆动，现场按 V 切换。'),

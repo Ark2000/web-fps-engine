@@ -93,7 +93,7 @@ export class Post {
     this.readback=device.createBuffer({label:'meter readback',size:4608,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ})
     this.targets=[]
   }
-  resize(w,h,hdr,z,item,high) {
+  resize(w,h,hdr,z,item,high,outputW,outputH) {
     for(const t of this.targets)t.destroy()
     this.targets=[]
     this.w=w;this.h=h
@@ -102,9 +102,10 @@ export class Post {
       this.targets.push(t)
       return t
     }
-    this.hud=layer('system UI',1,'rgba8unorm',GPUTextureUsage.COPY_DST)
+    this.hud=texture(this.device,'system UI',outputW,outputH,'rgba8unorm',GPUTextureUsage.COPY_DST)
+    this.targets.push(this.hud)
     this.hudRevision=-1
-    this.upload=new HudUpload(w,h)
+    this.upload=new HudUpload(outputW,outputH)
     const a=layer('indirect visibility and beam',high?2:4,'rg8unorm').createView()
     const bloom=(high?[4,8,16,8,4]:[5,15,5]).map((d,i)=>layer('bloom '+i,d).createView())
     const u={buffer:this.params},s=this.sampler
@@ -165,13 +166,15 @@ export class Post {
       }
       this.stamp.update(g,this.device,film)
     }
-    const gain=s.bloom?this.api.laboratoryBloom.strength*(s.reducedFlash?.56:1):0
+    const gain=g.profile.bloom?this.api.laboratoryBloom.strength*(s.reducedFlash?.56:1):0
     m[0]=1/this.w;m[1]=1/this.h;m[2]=c.near;m[3]=c.far
-    m[4]=s.brightness*1.14*ae.multiplier;m[5]=s.grain*.062;m[6]=fx.lens.value;m[7]=+s.film
+    m[4]=s.brightness*1.14*ae.multiplier;m[5]=g.profile.grain*.062;m[6]=fx.lens.value;m[7]=+s.film
     m[8]=fx.stress.value;m[9]=fx.night.value;m[10]=fx.pulse.value;m[11]=fx.memory.value
-    m[12]=t;m[13]=gain;m[14]=1;m[15]=+stage
+    m[12]=t;m[13]=gain;m[14]=+g.profile.ao;m[15]=+stage
     v.copy(lights.pos).applyMatrix4(c.matrixWorldInverse).toArray(m,16)
-    m[19]=g.lab.flash.spot.intensity/g.lab.flash.intensity
+    m[19]=g.profile.beam?g.lab.flash.spot.intensity/g.lab.flash.intensity:0
+    this.bits[46]=+g.profile.aberration
+    m[47]=g.profile.vignette
     v.copy(lights.dir).transformDirection(c.matrixWorldInverse).toArray(m,20)
     m[23]=showHud?this.stamp.readout(host,this.device,this.api):0
     m[24]=c.aspect*f;m[25]=f;m[26]=c.aspect*r;m[27]=r
@@ -196,7 +199,7 @@ export class Post {
     if(drawScene){
       const q=this.occlusion
       drawQuad(enc,q.output,q.pipeline,q.bind,ts?.('contact'))
-      if(g.settings.bloom)for(const b of this.bloom)drawQuad(enc,b.output,b.pipeline,b.bind)
+      if(g.profile.bloom)for(const b of this.bloom)drawQuad(enc,b.output,b.pipeline,b.bind)
     }
     const display=this.data[15]?this.item:this.final
     // Acquire the surface only after scene encoding. DXGI can stall here

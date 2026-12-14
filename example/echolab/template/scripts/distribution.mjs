@@ -25,7 +25,7 @@ export async function files(directory, base = root) {
           /(^|\/)(?:\.|afterlight-|audit\/|references?\/|secrets?\/|tmp\/|cache\/)|(?:^|[./_-])(?:credentials?|token|password|private[-_]?key)(?:[./_-]|$)/i.test(
             name,
           ) ||
-          !/(?:\.(?:js|mjs|ts|css|html|json|md|txt|patch|png|webp)|(?:^|\/)LICENSE)$/i.test(name)
+          !/(?:\.(?:js|mjs|ts|css|html|json|md|txt|patch|wgsl|png|webp)|(?:^|\/)LICENSE)$/i.test(name)
         )
           throw Error('Unexpected file ' + name)
         names.push(name)

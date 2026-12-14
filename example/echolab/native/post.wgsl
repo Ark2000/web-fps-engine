@@ -135,7 +135,7 @@ fn worldColor(v:Vary)->vec3f{
   let edge=smoothstep(.25,.7,length(sensor));
   let shift=center*edge*(p.state.x*.0038+p.grade.w*.00112);
   var rgb=sampleImage(uv);
-  if(any(abs(shift)>.24*p.screen.xy)){
+  if(p.bands.z!=0u && any(abs(shift)>.24*p.screen.xy)){
     rgb.r=sampleImage(uv+shift).r;
     rgb.b=sampleImage(uv-shift).b;
   }
@@ -154,7 +154,7 @@ fn worldColor(v:Vary)->vec3f{
     let y=pow(max(.0001,dot(lit,vec3f(.226,.692,.082))),.465)*1.38;
     out=mix(out,vec3f(.397,1,.493)*y+vec3f(.002,.021,.004),p.state.y);
   }
-  let vig=1.0-edge*(.155+.305*p.grade.w+p.state.x*.39+p.state.z*.14);
+  let vig=1.0-edge*(bitcast<f32>(p.bands.w)+p.state.x*.39+p.state.z*.14);
   let grain=noise(vec2u(v.xy.xy),u32(p.timing.x*240.0))*(p.grade.y+p.state.y*.096+p.state.x*.061);
   let bands=sin(v.uv.y*1734.0+p.timing.x*7.0)*(.005*p.grade.w+.011*p.state.y);
   return saturate(srgb(out*vig)+vec3f(grain+bands));
@@ -200,7 +200,7 @@ fn indicators(input:vec3f,xy:vec2f,size:vec2f)->vec3f{
 @fragment fn present(v:Vary)->@location(0) vec4f {
   var c=vec3f(.012,.021,.026);
   if(p.timing.w>.5){
-    let item=textureLoad(source,vec2i(v.xy.xy),0);
+    let item=textureLoad(source,vec2i(v.uv*vec2f(textureDimensions(source))),0);
     let bg=textureSampleLevel(background,linear,v.uv,0.0).rgb;
     c=srgb(item.rgb+bg*(1.0-item.a));
   }else if(p.overlay.w<.5){c=worldColor(v);}
