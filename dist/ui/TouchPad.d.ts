@@ -45,8 +45,8 @@ export declare class TouchPad {
     enabled: boolean;
     private readonly el;
     private readonly mode;
-    private readonly radius;
-    private readonly dead;
+    private radius;
+    private dead;
     private readonly fixedAt;
     private readonly split;
     private readonly lookScale;
@@ -79,6 +79,9 @@ export declare class TouchPad {
     private readonly onDown;
     private readonly onMove;
     private readonly onUp;
+    /** Recalibrate after rotation or a profile switch, without replacing
+     * pointer listeners or stealing an active right-hand drag. */
+    setStick(radius: number, deadzone?: number): void;
     private updateStick;
     private buildVisual;
     private paint;

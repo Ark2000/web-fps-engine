@@ -82,6 +82,23 @@ export class ViewModel {
     this.root.visible = false
   }
 
+  /** Reset secondary motion on a teleport or a replay boundary. Keep the
+   * mounted model, discard any pending swap and deferred holster callback. */
+  reset(raised = false): void {
+    this.ownPhase = this.sprintBlend = 0
+    this.onHolstered = null
+    this.pendingModel = undefined
+    this.swayYaw.reset(0)
+    this.swayPitch.reset(0)
+    this.swayRoll.reset(0)
+    this.kickBack.reset(0)
+    this.kickPitch.reset(0)
+    this.lower.reset(raised ? 0 : 1)
+    this.state = raised ? 'ready' : 'holstered'
+    this.root.visible = raised
+    this.update(0)
+  }
+
   /** Set the held model without animation. */
   setModel(obj: THREE.Object3D | null): void {
     if (this.model) this.pivot.remove(this.model)

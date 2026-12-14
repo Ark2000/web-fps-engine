@@ -123,7 +123,8 @@ export declare class SequencePlayer {
     stop(): void;
     /**
      * Skip to the end: remaining game-state events (`fire`, `output`, `call`) still run so logic stays consistent;
-     * SFX/captions/punches are dropped. Then blends out normally.
+     * SFX/captions/punches are dropped. Keep the playhead on the visible frame
+     * so the camera and all time-synchronised props blend out from that frame.
      */
     skip(): void;
     /** Sample the track pose at `t` into `pos`/`quat`; returns FOV. Zero allocations. */

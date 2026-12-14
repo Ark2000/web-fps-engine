@@ -32,6 +32,10 @@
       "types": "./dist/library/index.d.ts",
       "default": "./dist/library/index.js"
     },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "default": "./dist/ui/index.js"
+    },
     "./physics": {
       "types": "./dist/plugins/physics/PhysicsWorld.d.ts",
       "default": "./dist/plugins/physics/PhysicsWorld.js"
@@ -49,6 +53,11 @@
   "files": [
     "dist",
     "README.md",
+    "docs/SYSTEM-UI.md",
+    "docs/PHYSICAL-INTERACTION.md",
+    "docs/CAMERA-TRANSITION.md",
+    "docs/VIEW-LIGHT.md",
+    "docs/AUTO-EXPOSURE.md",
     "LICENSE"
   ],
   "scripts": {

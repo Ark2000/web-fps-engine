@@ -1,6 +1,6 @@
 # 回声实验室 · Echo Lab 07
 
-第一人称解谜恐怖模板，独立使用 [web-fps-engine](https://github.com/Ark2000/web-fps-engine/tree/9d2e9c57fa55d610320179e2cb48c02a862937b9) 0.3.0 的本地扩展版（Canvas、物理交互、BodyCamera、镜头转场、近墙照明与 HDR 自动曝光）及 Three.js 0.187.0。故事发生在 1999 年的临海声学研究所。玩家修复供电、听辨校准音、开启隔音门，最后把一份来历可疑的母盘送回值班室。
+第一人称解谜恐怖模板，使用仓库根目录的 [web-fps-engine](../../..) 及 Three.js 0.187.0。故事发生在 1999 年的临海声学研究所。玩家修复供电、听辨校准音、开启隔音门，最后把一份来历可疑的母盘送回值班室。
 
 ## 直接试玩
 
@@ -42,9 +42,9 @@
 
 ## 开发与验收
 
-WFE 的 RenderPipeline 默认使用手动曝光，可通过 `autoExposure` 选项启用自动测光。Echo Lab 示例默认开启自动曝光和 Bloom。内部场景使用 RGBA16F，经过 ACES 色调映射后输出到 8 位 sRGB。参阅 [近墙照明指南](vendor/web-fps-engine/docs/VIEW-LIGHT.md) 和 [自动曝光指南](vendor/web-fps-engine/docs/AUTO-EXPOSURE.md)。
+WFE 的 RenderPipeline 默认使用手动曝光，可通过 `autoExposure` 选项启用自动测光。Echo Lab 示例默认开启自动曝光和 Bloom。内部场景使用 RGBA16F，经过 ACES 色调映射后输出到 8 位 sRGB。参阅 [近墙照明指南](../../../docs/VIEW-LIGHT.md) 和 [自动曝光指南](../../../docs/AUTO-EXPOSURE.md)。
 
-建议 Node.js 22.12 或更新版本。构建时安装锁定的 npm 依赖。引擎快照已随项目附上。完整验收需要本机 Chromium 浏览器，找不到时设置环境变量 `CHROME_PATH` 指向浏览器可执行文件。
+建议 Node.js 22.12 或更新版本。构建时安装锁定的 npm 依赖。在仓库内构建时直接使用根目录的引擎，打包的模板附带一份引擎副本。完整验收需要本机 Chromium 浏览器，找不到时设置环境变量 `CHROME_PATH` 指向浏览器可执行文件。
 
 ```sh
 npm ci
@@ -56,7 +56,7 @@ npm run validate-package
 ```
 
 - `npm run build` 生成正式单文件。`npm run build:qa` 生成带诊断接口和独立存档前缀的 `build/qa.html`。
-- `npm run check:engine` 在临时目录从 TypeScript 重建引擎并核对全部模块。`node scripts/camera-metrics.mjs` 离线重测镜头响应。[镜头转场 API](vendor/web-fps-engine/docs/CAMERA-TRANSITION.md) 介绍 CameraTransition。FlashlightRig 可通过 shadowNear、shadowBias、shadowNormalBias 调整近裁面和阴影偏移。
+- `npm run check:engine` 在临时目录从 TypeScript 重建引擎并核对全部模块。`node scripts/camera-metrics.mjs` 离线重测镜头响应。[镜头转场 API](../../../docs/CAMERA-TRANSITION.md) 介绍 CameraTransition。FlashlightRig 可通过 shadowNear、shadowBias、shadowNormalBias 调整近裁面和阴影偏移。
 - `npm test` 运行纯逻辑测试。`npm run check:cpu` 另检查构建、许可和资源嵌入。`npm run check:logic` 额外在 Chromium 内跑步行、分项、说明卡、存读档、边界和触屏输入，跳过场景绘制。`npm run check` 会跑完整构建、浏览器流程、双后端关灯、自动曝光、泛光与镜头转场回归，并采集实拍。所有浏览器均使用新的测试环境。
 - `npm run package` 产出 `build/EchoLab-Template.zip` 和 SHA-256。打包前会核对完整验收报告、源码指纹、正式版、图册和每张实拍。仅用于开发时可在构建后执行 `node scripts/package.mjs --source-only` 生成缺少有效验收记录时的精简包。`npm run validate-package` 解压到临时目录，重新安装、测试与构建，在同一环境核对 HTML 的 SHA-256。
 - 在模板根目录安装锁定依赖后，关闭其他图形负载，运行 `node scripts/first-light.mjs` 测 WebGPU，再单独运行 `node scripts/first-light.mjs --gl` 测 WebGL 2。每次均用新浏览器离线打开发行版，实按三种灯具。
@@ -66,4 +66,4 @@ npm run validate-package
 
 ## 依赖与范围
 
-引擎随包保留 [原版许可](vendor/web-fps-engine/LICENSE)，Three.js 见 [许可文本](docs/THREE-LICENSE.txt)。两份 MIT 许可也内嵌于 HTML。完整扩展请保留本地 vendor 快照。[系统界面](docs/SYSTEM-UI.md) 与 [物理交互](docs/INTERACTION.md) 分别从 `web-fps-engine/ui` 和 `web-fps-engine/items` 接入。
+引擎许可见 [LICENSE](../../../LICENSE)，Three.js 见 [许可文本](docs/THREE-LICENSE.txt)。两份 MIT 许可也内嵌于 HTML。[系统界面](docs/SYSTEM-UI.md) 与 [物理交互](docs/INTERACTION.md) 分别从 `web-fps-engine/ui` 和 `web-fps-engine/items` 接入。

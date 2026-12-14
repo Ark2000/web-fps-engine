@@ -17,6 +17,13 @@ export {
   type BloomConfig,
   type AOConfig,
 } from './render/RenderPipeline'
+export {
+  AutoExposure,
+  measureLuminance,
+  type AutoExposureOptions,
+  type AutoExposureSnapshot,
+  type ExposureReading,
+} from './render/AutoExposure'
 export { DynamicResolution, type DynamicResolutionOptions } from './render/DynamicResolution'
 export { FastBloomNode, fastBloom, type FastBloomOptions } from './render/FastBloomNode'
 export {
@@ -88,10 +95,9 @@ export { createImpulse, fillImpulse, mulberry32, type ImpulseOptions, type Early
 export { VoiceQueue, type VoiceLine, type VoicePlayback, type CaptionCallback, type VoiceQueueOptions } from './audio/VoiceQueue'
 
 // UI, Input, I18n, Save
-export { Input, type InputOptions, type ActionBinding, type LockState } from './ui/Input'
+export { Input, type InputOptions, type LookRates, type ActionBinding, type LockState } from './ui/Input'
 export { TouchPad, type TouchPadOptions } from './ui/TouchPad'
-export { OverlayManager, type OverlayOptions, type OverlayEntry, type OverlayManagerOptions } from './ui/OverlayManager'
-export { I18n, type I18nOptions, type Dict, type Vars } from './ui/I18n'
+export * from './ui/index'
 export { SaveStore, type SaveStoreOptions, type StorageLike } from './save/SaveStore'
 
 // Scene, Lighting, Motion, Items, Procedural Resource Library (WFE v0.2)

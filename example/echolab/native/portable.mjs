@@ -40,8 +40,8 @@ for(const [name,files] of Object.entries(modules))for(const file of files){
 }
 const licenses=path.join(target,'licenses')
 copy(path.join(root,'licenses'),licenses)
-for(const [pkg,lib] of [['node_modules/three','three'],['vendor/web-fps-engine','web-fps-engine']])
-  copy(path.resolve(root,'../template',pkg,'LICENSE'),path.join(licenses,'LICENSE.'+lib))
+copy(path.resolve(root,'../template/node_modules/three/LICENSE'),path.join(licenses,'LICENSE.three'))
+copy(path.resolve(root,'../../../LICENSE'),path.join(licenses,'LICENSE.web-fps-engine'))
 copy(path.resolve(root,'../template/node_modules/meshoptimizer/LICENSE.md'),path.join(licenses,'LICENSE.meshoptimizer'))
 copy(path.join(root,'Readme.txt'),path.join(target,'使用说明.txt'))
 const batch=(name,line)=>fs.writeFileSync(path.join(target,name+'.cmd'),'@echo off\r\ncd /d "%~dp0"\r\n'+line+'\r\n')

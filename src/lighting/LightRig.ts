@@ -7,6 +7,7 @@
  * steady state — the renderer keeps one compiled lighting program instead of recompiling when lights swap.
  */
 import * as THREE from 'three/webgpu'
+import { installReflector, type ReflectorOptions } from './Reflector'
 import type { Vec3Like } from '../world/SpatialWorld'
 import { LightStyle, type LightStylePreset } from './LightStyle'
 
@@ -254,8 +255,20 @@ export interface FlashlightOptions {
   penumbra?: number
   decay?: number
   castShadow?: boolean
+  /** Near plane shared by the cookie and shadow projection, in world units.
+   * Must be finite, positive and below the projected range. Defaults to 0.1
+   * with shadows, otherwise keeps Three's native cookie-only projection. */
+  shadowNear?: number
+  /** Signed, finite depth bias. Default -0.0005 with shadows, otherwise 0. */
+  shadowBias?: number
+  /** Finite non-negative offset along the surface normal, in world units. Default 0. */
+  shadowNormalBias?: number
   /** Generate and assign a soft procedural cookie (`SpotLight.map`; shadows required on WebGL2). */
   cookie?: boolean
+  /** Optional finite-throw reflector. Replaces the legacy cookie, defaults decay to 0. */
+  reflector?: ReflectorOptions
+  /** Optional angular lag limit in radians, in [0, pi]. Applied before sway. */
+  maxLagAngle?: number
   /** Aim lag stiffness (1/s, default 14; lower = lazier). */
   lag?: number
   /** Hand sway amount (default 1). */
@@ -323,6 +336,7 @@ export class FlashlightRig {
   private _on: boolean
   private power: number
   private readonly offset: THREE.Vector3
+  private readonly maxLagAngle?: number
   private readonly aim = new THREE.Quaternion()
   private readonly flicker = new LightStyle('fluorescent_dying', { hz: 14 })
   private initialized = false
@@ -330,14 +344,30 @@ export class FlashlightRig {
   constructor(o: FlashlightOptions) {
     this.camera = o.camera
     this.intensity = o.intensity ?? 28
-    this.spot = new THREE.SpotLight(o.color ?? 0xfff1dc, 0, o.distance ?? 20, ((o.angle ?? 26) * Math.PI) / 180, o.penumbra ?? 0.55, o.decay ?? 2)
+    this.spot = new THREE.SpotLight(o.color ?? 0xfff1dc, 0, o.distance ?? 20, ((o.angle ?? 26) * Math.PI) / 180, o.penumbra ?? 0.55, o.decay ?? (o.reflector ? 0 : 2))
     this.spot.castShadow = !!o.castShadow
-    if (o.castShadow) {
-      this.spot.shadow.mapSize.set(512, 512)
-      this.spot.shadow.bias = -0.0005
-      this.spot.shadow.camera.near = 0.1
+    const { shadow } = this.spot
+    const projection = shadow.camera
+    const far = this.spot.distance || projection.far
+    if (o.shadowNear !== undefined && !(Number.isFinite(o.shadowNear) && o.shadowNear > 0 && o.shadowNear < far))
+      throw new RangeError('wfe: shadowNear must be finite and between zero and the projection range')
+    if (o.shadowBias !== undefined && !Number.isFinite(o.shadowBias))
+      throw new RangeError('wfe: shadowBias must be finite')
+    if (o.shadowNormalBias !== undefined && !(Number.isFinite(o.shadowNormalBias) && o.shadowNormalBias >= 0))
+      throw new RangeError('wfe: shadowNormalBias must be finite and non-negative')
+    if (o.castShadow) shadow.mapSize.set(512, 512)
+    shadow.bias = o.shadowBias ?? (o.castShadow ? -0.0005 : shadow.bias)
+    shadow.normalBias = o.shadowNormalBias ?? shadow.normalBias
+    if (o.castShadow || o.shadowNear !== undefined) {
+      projection.near = o.shadowNear ?? 0.1
+      // A cookie uses the same camera even when shadow casting is disabled.
+      // Three refreshes on FOV or range changes, but not near-only changes.
+      projection.updateProjectionMatrix()
     }
-    this.cookie = o.cookie ? createFlashlightCookie() : null
+    if (o.maxLagAngle !== undefined && !(o.maxLagAngle >= 0 && o.maxLagAngle <= Math.PI))
+      throw new RangeError('wfe: maxLagAngle must be between zero and pi')
+    this.maxLagAngle = o.maxLagAngle
+    this.cookie = o.reflector ? installReflector(this.spot, o.reflector) : o.cookie ? createFlashlightCookie() : null
     if (this.cookie) this.spot.map = this.cookie
     this.object.name = 'flashlight'
     this.object.add(this.spot)
@@ -373,6 +403,11 @@ export class FlashlightRig {
     return this._on
   }
 
+  /** Cut any aim lag across a camera cut, teleport or replay boundary. */
+  resetAim(): void {
+    this.initialized = false
+  }
+
   /** Add the flashlight's world-space group to a scene. */
   addTo(scene: THREE.Object3D): this {
     scene.add(this.object)
@@ -381,8 +416,11 @@ export class FlashlightRig {
 
   /**
    * @param moving 0..1 locomotion amount (scales hand sway).
+   * @param emitter Optional world-space origin on the animated light model.
+   * @param convergence Aim at the centre ray this many metres from the eye,
+   *   before adding reactive aim lag and sway. Zero keeps a parallel beam.
    */
-  update(dt: number, elapsed: number, moving = 0): void {
+  update(dt: number, elapsed: number, moving = 0, emitter?: Vec3Like, convergence = 0): void {
     const cam = this.camera
     cam.updateMatrixWorld()
     cam.getWorldQuaternion(_qTarget)
@@ -392,6 +430,10 @@ export class FlashlightRig {
       this.initialized = true
     } else {
       this.aim.slerp(_qTarget, 1 - Math.exp(-this.lag * dt))
+      if (this.maxLagAngle !== undefined) {
+        const error = this.aim.angleTo(_qTarget)
+        if (error > this.maxLagAngle) this.aim.slerp(_qTarget, 1 - this.maxLagAngle / error)
+      }
     }
     // Hand sway: small figure-8 drift in aim, stronger while walking.
     const s = this.sway * (0.25 + moving * 0.75)
@@ -400,7 +442,21 @@ export class FlashlightRig {
     _q.setFromAxisAngle(_fwd.set(1, 0, 0), Math.sin(elapsed * 2.6 + 0.4) * 0.004 * s)
     this.object.quaternion.multiply(_q)
     _off.copy(this.offset).applyQuaternion(_qTarget)
-    this.object.position.copy(_camPos).add(_off)
+    if (emitter) {
+      this.object.position.set(emitter.x, emitter.y, emitter.z)
+      if (convergence > 0) {
+        // Rotate in camera-local space so a near target still lines up
+        // under pitch and roll. Keep the previously filtered aim quaternion.
+        _off.copy(_camPos).sub(this.object.position).applyQuaternion(_qTarget.invert())
+        _off.z -= convergence
+        if (_off.z < -1e-5) {
+          _q.setFromUnitVectors(_fwd.set(0, 0, -1), _off.normalize())
+          this.object.quaternion.multiply(_q)
+        }
+      }
+    } else {
+      this.object.position.copy(_camPos).add(_off)
+    }
 
     if (this._on && this.drain > 0) {
       this.battery = Math.max(0, this.battery - this.drain * dt)

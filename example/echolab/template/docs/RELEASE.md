@@ -10,7 +10,7 @@
 
 **转场复核**　05 查看配电箱近景，13 查看窥孔，14 查看进出铁柜，16 查看手动读档，17 查看过场播放和跳过。用上下键逐张查看过程帧。关灯机位和报告字段见 [验收说明](VERIFICATION.md)。
 
-**复用框架**　本地 WFE 基于上游提交 `9d2e9c57fa55d610320179e2cb48c02a862937b9`，包含 Canvas 系统界面、物理交互、BodyCamera、[CameraTransition](../vendor/web-fps-engine/docs/CAMERA-TRANSITION.md)、过场跳过修复和手电阴影参数，包内版本保留 0.3.0。重建请使用随附的 [完整快照](../vendor/web-fps-engine/)。先读 [Canvas 接入](SYSTEM-UI.md)、[物理交互](INTERACTION.md) 和 [镜头参数](CAMERA.md)。旧镜头补丁仅覆盖镜头阶段的改动。
+**复用框架**　模板使用仓库根目录的 [web-fps-engine](../../../../)，打包时附带一份副本。先读 [Canvas 接入](SYSTEM-UI.md)、[物理交互](INTERACTION.md) 和 [镜头参数](CAMERA.md)。
 
 **复核本轮**　[报告](../reports/verification.json) 的 html、inputs 和 screenshots 对应本轮正式构建、输入指纹与截图摘要。checks.guide 记录图册张数、设计图、跳转及两张图册截图的摘要。可查看 [手机图册](../reports/field-guide.png)、[镜头拖动](../reports/field-compare.png)、[引擎重建](../reports/engine-check.json) 和 [验收说明](VERIFICATION.md)。在解压后的模板目录执行 `npm ci`、`npm run check`、`npm run package`、`npm run validate-package`，最后一步在新临时目录核对文件、重建引擎并复现游戏 HTML。
 

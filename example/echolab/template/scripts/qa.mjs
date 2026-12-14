@@ -18,7 +18,7 @@ import { touchTest } from './touch.mjs'
 import { screenshots } from './driver.mjs'
 import { softwareOnly, logicOnly } from './chrome.mjs'
 import { reviewTest } from './review.mjs'
-import { digest, entry, files, inputsDigest, json, reportFile, root } from './distribution.mjs'
+import { digest, entry, files, inputsDigest, json, readSource, reportFile, root } from './distribution.mjs'
 
 process.chdir(root)
 await mkdir('reports/screenshots', { recursive: true })
@@ -40,7 +40,7 @@ const report = {
   started: new Date().toISOString(),
   platform: process.platform,
   node: process.version,
-  engine: (await json('vendor/web-fps-engine/package.json')).version,
+  engine: JSON.parse(await readSource('vendor/web-fps-engine/package.json')).version,
   engineBase,
   preset: 'BodyCamera',
   three: (await json('node_modules/three/package.json')).version,

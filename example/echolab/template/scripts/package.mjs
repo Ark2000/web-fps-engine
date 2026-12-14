@@ -9,6 +9,8 @@ import {
   files,
   inputsDigest,
   json,
+  readSource,
+  vendorFiles,
   prefix,
   reportFile,
   root,
@@ -17,8 +19,8 @@ import {
 
 process.chdir(root)
 const sources = ['README.md', '.gitignore', '.prettierrc.json', 'package.json', 'package-lock.json', entry]
-for (const folder of ['src', 'test', 'vendor', 'scripts', 'concepts', 'docs'])
-  sources.push(...(await files(folder)))
+for (const folder of ['src', 'test', 'scripts', 'concepts', 'docs']) sources.push(...(await files(folder)))
+sources.push(...(await vendorFiles()))
 const report = await json(reportFile).catch(() => null)
 const html = digest(await readFile(entry))
 const verified = report?.passed && report.html.sha256 === html && report.inputs === (await inputsDigest())
@@ -28,7 +30,7 @@ if (!verified && !process.argv.includes('--source-only'))
   )
 if (verified) {
   verifyRegressions(report, await json(engineReport))
-  for (const doc of (await json('vendor/web-fps-engine/package.json')).files.filter((n) =>
+  for (const doc of JSON.parse(await readSource('vendor/web-fps-engine/package.json')).files.filter((n) =>
     n.startsWith('docs/'),
   ))
     assert.ok(sources.includes('vendor/web-fps-engine/' + doc), doc)
@@ -64,7 +66,7 @@ for (const name of sources.sort()) {
     .split('/')
     .some((part) => /^(?:(?:audit|node_modules|\.cache|\.git)$|afterlight-)/i.test(part))
   assert.ok(!forbidden, name)
-  const bytes = await readFile(name)
+  const bytes = await readSource(name)
   hashes.push(digest(bytes) + '  ' + name)
   entries[prefix + name] = [bytes, { level: /\.(?:png|webp|jpg)$/.test(name) ? 0 : 6 }]
 }
@@ -73,7 +75,7 @@ const output = zipSync(entries, { mtime: new Date(2000, 0, 1) })
 await writeFile(zipName, output)
 const restored = unzipSync(await readFile(zipName))
 assert.deepEqual(Object.keys(restored), Object.keys(entries))
-for (const name of sources) assert.equal(digest(restored[prefix + name]), digest(await readFile(name)), name)
+for (const name of sources) assert.equal(digest(restored[prefix + name]), digest(await readSource(name)), name)
 await writeFile(zipName + '.sha256', digest(output) + '  EchoLab-Template.zip\n')
 const products = [zipName, entry, ...(verified ? [reviewFile] : [])]
 const checksums = []

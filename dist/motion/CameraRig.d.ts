@@ -47,6 +47,19 @@ export interface CameraRigInput {
     fov?: number;
 }
 export type FootSide = 'left' | 'right';
+/** Optional external locomotion layer. All distances are metres and angles
+ * are radians. Values are unscaled; only the rig applies motionScale. */
+export interface CameraGait {
+    eyeHeight: number;
+    bobPhase: number;
+    bobWeight: number;
+    bobX: number;
+    bobY: number;
+    forward: number;
+    yaw: number;
+    pitch: number;
+    roll: number;
+}
 export interface CameraRigOptions {
     eyeHeight?: number;
     crouchEyeHeight?: number;
@@ -136,7 +149,7 @@ export declare class CameraRig {
     landed(fallSpeed: number): void;
     /** Reset transient motion (teleports, cutscene exit). */
     reset(): void;
-    update(dt: number, input: CameraRigInput, elapsed?: number): void;
+    update(dt: number, input: CameraRigInput, elapsed?: number, gait?: CameraGait): void;
 }
 /** Smooth 1D pseudo-noise in [-1, 1] (sum of incommensurate sines; cheap, allocation-free). */
 export declare function noise1(t: number): number;

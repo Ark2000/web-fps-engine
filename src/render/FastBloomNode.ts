@@ -29,6 +29,8 @@ export interface FastBloomOptions {
   threshold?: number
   /** Smooth ramp width above threshold (default 0.15). */
   smoothWidth?: number
+  /** Average four bilinear taps after soft extraction to stabilize small, moving emitters. */
+  prefilter?: boolean
 }
 
 const _quad = new THREE.QuadMesh(undefined as any)
@@ -50,6 +52,11 @@ export class FastBloomNode extends THREE.Node {
   radius: any
   threshold: any
   smoothWidth: any
+  readonly exposure = uniform(1)
+  enabled = true
+  private ready = false
+  private readonly prefilter: boolean
+  private readonly quarterTexel = uniform(new THREE.Vector2())
 
   private readonly _levels: number
   private _resolutionScale: number
@@ -67,6 +74,7 @@ export class FastBloomNode extends THREE.Node {
   constructor(inputNode: any, opts: FastBloomOptions = {}) {
     super('vec4')
     this.inputNode = inputNode
+    this.prefilter = !!opts.prefilter && typeof inputNode.sample === 'function'
     this._levels = Math.max(1, Math.min(4, Math.round(opts.levels ?? 2)))
     this._resolutionScale = Math.max(0.125, Math.min(0.5, opts.resolutionScale ?? 0.25))
     this.strength = uniform(opts.strength ?? 1.0)
@@ -121,6 +129,7 @@ export class FastBloomNode extends THREE.Node {
   setSize(width: number, height: number): void {
     let w = Math.max(2, Math.floor(width * this._resolutionScale))
     let h = Math.max(2, Math.floor(height * this._resolutionScale))
+    this.quarterTexel.value.set(0.25 / w, 0.25 / h)
 
     for (let i = 0; i < this._levels; i++) {
       const rt = this._targets[i]
@@ -146,6 +155,8 @@ export class FastBloomNode extends THREE.Node {
   }
 
   updateBefore(frame: any): boolean | undefined {
+    // The output texture must be initialized even when the first frame has zero strength.
+    if (!this.enabled && this.ready) return
     const { renderer } = frame
     _rendererState = THREE.RendererUtils.resetRendererState(renderer, _rendererState)
 
@@ -188,6 +199,7 @@ export class FastBloomNode extends THREE.Node {
     }
 
     THREE.RendererUtils.restoreRendererState(renderer, _rendererState)
+    this.ready = true
     return undefined
   }
 
@@ -200,12 +212,20 @@ export class FastBloomNode extends THREE.Node {
       m.name = 'WfeFastBloom_HighPass'
       m.contextNode = sharedContext
       m.fragmentNode = Fn(() => {
-        const col = this.inputNode
-        const lum = luminance(col.rgb)
-        const soft = smoothstep(this.threshold, this.threshold.add(max(this.smoothWidth, float(0.001))), lum)
-        // Karis-style highlight compression avoids single-pixel sparkling fireflies on marble/glass
-        const karis = float(1.0).div(float(1.0).add(lum.mul(0.25)))
-        return vec4(col.rgb.mul(soft).mul(karis), float(1.0))
+        const end = this.threshold.add(max(this.smoothWidth, float(0.001)))
+        const extract = (col: any) => {
+          // Use exposed luminance for the knee and peak compression only. The
+          // grade still applies exposure once to both the scene and its glow.
+          const lum = luminance(col.rgb).mul(this.exposure)
+          const soft = smoothstep(this.threshold, end, lum)
+          return col.rgb.mul(soft).div(float(1).add(lum.mul(0.25)))
+        }
+        if (!this.prefilter) return vec4(extract(this.inputNode), float(1))
+        const a = this.quarterTexel
+        const b = vec2(a.x, a.y.negate())
+        const tap = (st: any) => extract(this.inputNode.sample(st))
+        const sum = tap(uv().add(a)).add(tap(uv().sub(a))).add(tap(uv().add(b))).add(tap(uv().sub(b)))
+        return vec4(sum.mul(0.25), float(1))
       })()
       m.needsUpdate = true
       this._highPassMat = m

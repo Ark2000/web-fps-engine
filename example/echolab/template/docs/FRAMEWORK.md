@@ -2,13 +2,13 @@
 
 ## 引擎边界
 
-引擎从 Ark2000/web-fps-engine 0.3.0 扩展，[固定提交 9d2e9c5](https://github.com/Ark2000/web-fps-engine/tree/9d2e9c57fa55d610320179e2cb48c02a862937b9)。本地依赖位于 [vendor/web-fps-engine](../vendor/web-fps-engine/)，包含 TypeScript、构建脚本、测试、发行文件与类型声明。Three.js 固定为 0.187.0。场景与玩法在 [src](../src/) 中，现有游戏可继续按各自版本开发。镜头流程见 [CAMERA.md](CAMERA.md)，早期镜头改动见 [镜头补丁](WFE-BodyCamera.patch)。当前完整接口见 [Canvas 系统界面](SYSTEM-UI.md) 和 [交互接入](INTERACTION.md)。
+引擎是仓库根目录的 [web-fps-engine](../../../../)，模板通过本地依赖直接使用它。Three.js 固定为 0.187.0。场景与玩法在 [src](../src/) 中，现有游戏可继续按各自版本开发。镜头流程见 [CAMERA.md](CAMERA.md)，当前完整接口见 [Canvas 系统界面](SYSTEM-UI.md) 和 [交互接入](INTERACTION.md)。
 
 ### 三个复用入口
 
 - **界面**　从 `web-fps-engine/ui` 引入 CanvasSurface 和 SystemUI。前者统一画布缩放、裁切、命中与焦点，后者根据页面数据绘制菜单、手册、存档、装备箱与 HUD，返回操作意图。[Interface](../src/interface.js) 在场景上叠加 HUD 并分配指针，[页面与命令](../src/ui/) 负责更新游戏状态。
 - **操作**　从 `web-fps-engine/items` 复用 GripInput 和机械行程组件。[Controls](../src/controls.js) 将场景输入和画布操作交给 GripInput 管理按住、释放与取消。[场景握持](../src/grip.js) 和 [器械手势](../src/fixture-grip.js) 决定操作目标、机关行程和提交时机。
-- **镜头**　从 `web-fps-engine/motion` 复用 BodyCamera 的步态、姿态和镜头响应。[view.js](../src/view.js) 通过 CameraPose 和 CameraTransition 在移动、设备近景与藏匿视角之间过渡。[camera.js](../src/camera.js) 选择预设和视野，[comparison.js](../src/comparison.js) 驱动对照路线。独立使用界面时可直接参照 [Northbound](../vendor/web-fps-engine/example/system-ui/main.ts)。
+- **镜头**　从 `web-fps-engine/motion` 复用 BodyCamera 的步态、姿态和镜头响应。[view.js](../src/view.js) 通过 CameraPose 和 CameraTransition 在移动、设备近景与藏匿视角之间过渡。[camera.js](../src/camera.js) 选择预设和视野，[comparison.js](../src/comparison.js) 驱动对照路线。独立使用界面时可直接参照 [Northbound](../../../../example/system-ui/main.ts)。
 
 |功能|使用到的引擎能力|模板补全的行为|
 |---|---|---|
@@ -24,7 +24,7 @@
 
 ## 从哪里开始改
 
-1. 随身记录的行为由 [BodyCamera](../vendor/web-fps-engine/src/motion/BodyCamera.ts) 提供，[camera.js](../src/camera.js) 选择两种镜头和视野，[comparison.js](../src/comparison.js) 在共享路线同步计算 A 和 B。[profile.js](../src/profile.js) 管理校准答案、原版镜头与步速、体力和压力、光源时长、追逐宽限、自动保存间隔与存档前缀。复用模板做新故事时，先更换 `SAVE.prefix`。
+1. 随身记录的行为由 [BodyCamera](../../../../src/motion/BodyCamera.ts) 提供，[camera.js](../src/camera.js) 选择两种镜头和视野，[comparison.js](../src/comparison.js) 在共享路线同步计算 A 和 B。[profile.js](../src/profile.js) 管理校准答案、原版镜头与步速、体力和压力、光源时长、追逐宽限、自动保存间隔与存档前缀。复用模板做新故事时，先更换 `SAVE.prefix`。
 2. [state.js](../src/state.js) 管理物品、装备箱、谜题和可持久化数据。`ITEMS` 的每一行给出名称、描述、占格宽高、类别和标记。新增物品还要给 [objects.js](../src/objects.js) 的 `makeItem` 提供模型。箱体固定 8×5，改变尺寸时同步检查 [stage.js](../src/stage.js) 中的箱壁和镜头。
 3. [lab.js](../src/lab.js) 搭场景、摆放说明卡、注册交互目标、碰撞和灯光。米制，Y 向上，北侧朝 −Z，从南面进入。`this.use` 的坐标是机关或道具的交互点。道具是否可见、是否可选要一起在 `sync` 里更新。移动的门板还要同步 AABB。
 4. [game.js](../src/game.js) 连接输入、动作、谜题与界面。`use` 先发起操作或拖拽，`contact` 在接触时提交拾取或机关，`mechanics` 处理门板、抽屉和闭合保护。`capture` 读取角色当前位置，`restore` 整体验证后重建交互注册表。
@@ -73,7 +73,7 @@ bath.update(1/60, true)     // 按住增长，松开衰减
 - 第一人称前景只显示启用的手电筒、煤油灯或打火机。门沿轨道移动，抽屉沿导轨运动，旋钮响应圆周拖拽或中心线性微调。WFE 提供导轨、握持、拨轮和拨杆约束，模板处理碰撞边界、限位反馈与机关音效。
 - [carry.js](../src/carry.js) 从相机沿视线与灯具覆盖范围检测近墙、地面和凸出的机关。靠近时收回灯具，离开后平滑复位。
 - 前景灯具与场景照明分别更新。手电、煤油灯和打火机靠墙收回时，场景光源由相机和障碍距离决定。手电的 `reflector` 生成中心亮斑、光圈和散光，`maxLagAngle` 以弧度限制转向滞后。
-- WFE 的 RenderPipeline 默认使用手动曝光，可通过 `autoExposure` 选项启用自动测光。Echo Lab 示例默认开启自动曝光和 Bloom。内部场景使用 RGBA16F，经过 ACES 色调映射后输出到 8 位 sRGB。参阅 [近墙照明指南](../vendor/web-fps-engine/docs/VIEW-LIGHT.md) 和 [自动曝光指南](../vendor/web-fps-engine/docs/AUTO-EXPOSURE.md)。`effectiveExposure` 是基础曝光与自动增益的乘积。同机位光源对照调用 `autoExposure.lock(1)`，核对有效曝光为 1.14，结束后释放锁定。
+- WFE 的 RenderPipeline 默认使用手动曝光，可通过 `autoExposure` 选项启用自动测光。Echo Lab 示例默认开启自动曝光和 Bloom。内部场景使用 RGBA16F，经过 ACES 色调映射后输出到 8 位 sRGB。参阅 [近墙照明指南](../../../../docs/VIEW-LIGHT.md) 和 [自动曝光指南](../../../../docs/AUTO-EXPOSURE.md)。`effectiveExposure` 是基础曝光与自动增益的乘积。同机位光源对照调用 `autoExposure.lock(1)`，核对有效曝光为 1.14，结束后释放锁定。
 - [optics.js](../src/optics.js) 在 HDR 阶段合并环境遮蔽、泛光和手电散射，再作 ACES 映射、暗角、色彩与显示空间噪点。[光束积分](../src/beam-air.js) 沿视线积分到首个可见表面，光束跟随灯光轴线，雾气纹理保留在场景空间。反射见 [surfaces.js](../src/surfaces.js)。[particles.js](../src/particles.js) 让浮尘贴近镜头时淡出，最大投影直径为画面高度的 0.6%。重播时重置粒子随机序列。画质切换调整内部渲染尺寸，流畅档停用地面镜像。
 - [sound.js](../src/sound.js) 在用户首次操作时解锁 Web Audio。压力同时控制呼吸的速率和响度、双心音的节拍、屏幕边缘和噪点。遮挡用场景视线测试调节滤波和增益，混响按区域平滑切换。示波器从实际混音总线采样。
 - [controls.js](../src/controls.js) 维护原始输入与备用键。`Input.lookRadians` 按设备速率分别转换锁定鼠标、拖动、触摸、手柄和方向键，返回弧度与原始拖动像素。`TouchPad.setStick` 适配屏幕旋转。新增可重绑操作时，应同步更新动作名、保留键集合和界面快捷键。手柄支持探索阶段的常用动作，设备和菜单的完整操作以键鼠与触屏为主。

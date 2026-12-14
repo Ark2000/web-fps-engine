@@ -1,6 +1,6 @@
 # 从 Echo Lab 拆出 Canvas 界面
 
-独立入口 `web-fps-engine/ui` 提供 CanvasSurface、SystemUI、createUITheme、文字测量与几何辅助。可先读 [WFE 接入示例](../vendor/web-fps-engine/docs/SYSTEM-UI.md)，再看 [Northbound 的完整输入与绘制循环](../vendor/web-fps-engine/example/system-ui/main.ts)。独立示例采用一张 Canvas 2D，游戏叠加界面采用场景和 HUD 两张画布。
+独立入口 `web-fps-engine/ui` 提供 CanvasSurface、SystemUI、createUITheme、文字测量与几何辅助。可先读 [WFE 接入示例](../../../../docs/SYSTEM-UI.md)，再看 [Northbound 的完整输入与绘制循环](../../../../example/system-ui/main.ts)。独立示例采用一张 Canvas 2D，游戏叠加界面采用场景和 HUD 两张画布。
 
 ## 改一页
 

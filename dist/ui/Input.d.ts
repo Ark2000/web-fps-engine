@@ -48,6 +48,16 @@ export interface InputOptions {
         right: string;
     };
 }
+/** Radians per CSS pixel for pointers, radians per second at full
+ * deflection for continuous sources. TouchPad.lookScale defaults to 1. */
+export interface LookRates {
+    mouse: number;
+    drag: number;
+    touch: number;
+    horizontal: number;
+    vertical: number;
+    stick: number;
+}
 export declare class Input {
     readonly target: HTMLElement;
     readonly touch: TouchPad | null;
@@ -105,6 +115,21 @@ export declare class Input {
     }): void;
     /** Accumulated look delta in pixels since the last call (sensitivity & invert applied). Zero allocation. */
     look(out: {
+        dx: number;
+        dy: number;
+    }): void;
+    /** Consume all look channels once in radians. This alternative to look()
+     * preserves native pointer deltas for physical dragging. Rates replace
+     * pixel sensitivity; gain is the user's dimensionless adjustment.
+     * If pan is supplied, write keyboard / stick angular travel there and
+     * leave only direct mouse and touch travel in out. */
+    lookRadians(out: {
+        dx: number;
+        dy: number;
+    }, rates: LookRates, gain?: number, pointer?: {
+        x: number;
+        y: number;
+    }, pan?: {
         dx: number;
         dy: number;
     }): void;

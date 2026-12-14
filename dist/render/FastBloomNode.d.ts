@@ -12,6 +12,8 @@ export interface FastBloomOptions {
     threshold?: number;
     /** Smooth ramp width above threshold (default 0.15). */
     smoothWidth?: number;
+    /** Average four bilinear taps after soft extraction to stabilize small, moving emitters. */
+    prefilter?: boolean;
 }
 /**
  * High-performance Dual-Kawase TSL Bloom node built natively for WebGPU + WebGL2.
@@ -25,6 +27,11 @@ export declare class FastBloomNode extends THREE.Node {
     radius: any;
     threshold: any;
     smoothWidth: any;
+    readonly exposure: THREE.UniformNode<"float", number>;
+    enabled: boolean;
+    private ready;
+    private readonly prefilter;
+    private readonly quarterTexel;
     private readonly _levels;
     private _resolutionScale;
     private _targets;

@@ -14,7 +14,7 @@
 
 - 05 配电箱、06 收音机和 12 显影盘可用 E 进入近景，Esc 退出。观察镜头推进时的视野变化。14 在铁柜前按 E 藏入，再按 E 离开，门缝与视点一起变化。
 - 02 检查物件、04 打开装备箱和 16 手动读档时，画面短暂遮蔽以切换场景或恢复位置。17 在监听台按 E 播放，空格跳过，镜头从当前画面回到操作视角。
-- [LabView](../src/view.js) 负责切换视角和暂停时保留进度。引擎层的 [CameraTransition](../vendor/web-fps-engine/docs/CAMERA-TRANSITION.md) 每帧读取目标的位置、旋转和垂直视野。`SequencePlayer.skip()` 在播放中从当前镜头开始退出。
+- [LabView](../src/view.js) 负责切换视角和暂停时保留进度。引擎层的 [CameraTransition](../../../../docs/CAMERA-TRANSITION.md) 每帧读取目标的位置、旋转和垂直视野。`SequencePlayer.skip()` 在播放中从当前镜头开始退出。
 
 ## 怎么看这两轮
 
@@ -64,7 +64,7 @@
 
 ## 在另一个 WFE 场景接入
 
-[引擎源码](../vendor/web-fps-engine/src/motion/BodyCamera.ts) 和 [可直接改写的示例](../vendor/web-fps-engine/README.md) 随包附带。此版本从 WFE 0.3.0 的 `9d2e9c5` 扩展，使用本地依赖。移植本版转场请使用随附的完整引擎。[历史补丁](WFE-BodyCamera.patch) 仅记录早期 BodyCamera 改动。
+[引擎源码](../../../../src/motion/BodyCamera.ts) 和 [示例](../../../../README.md) 在仓库根目录。
 
 1. 把 `BODY_CAMERA` 传给 `FirstPersonController`，将控制器和 `CameraRig` 传给 `new BodyCamera(player, rig)`。可单独覆盖速度、眼高和碰撞半径。`bodyCameraInput(width, height)` 提供每种设备的角度速率、触屏摇杆范围和视野。
 2. 每帧使用 `input.lookRadians(out, rates, gain, rawPixels, pan)` 获取鼠标与触摸角度、原始拖动像素及持续转动的角度。把 `out.dx`、`out.dy` 赋给 `move.lookDx`、`move.lookDy`，调用一次 `view.update(dt, move, { stress, holdBreath, pan })`。需要在移动后穿越空间接缝时，改用 `view.advance(dt, move, { stress, holdBreath, pan })`、位置平移、`view.pose(dt)` 三步。

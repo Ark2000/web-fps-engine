@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { STATIONS } from '../src/guide.js'
-import { digest } from './distribution.mjs'
+import { digest, singleThree } from './distribution.mjs'
 import { launch, address } from './chrome.mjs'
 
 export const reviewFile = 'build/FieldGuide.html'
@@ -172,6 +172,7 @@ export async function writeReview(report) {
     write: false,
     minify: true,
     target: 'es2022',
+    plugins: [singleThree],
   })
   const license = await readFile('vendor/web-fps-engine/LICENSE', 'utf8')
   const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

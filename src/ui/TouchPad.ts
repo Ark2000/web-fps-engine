@@ -52,8 +52,8 @@ export class TouchPad {
   enabled = true
   private readonly el: HTMLElement
   private readonly mode: 'floating' | 'fixed'
-  private readonly radius: number
-  private readonly dead: number
+  private radius: number
+  private dead: number
   private readonly fixedAt: { x: number; y: number }
   private readonly split: number
   private readonly lookScale: number
@@ -206,6 +206,23 @@ export class TouchPad {
         this.onTap?.(t.x, t.y)
       }
     }
+  }
+
+  /** Recalibrate after rotation or a profile switch, without replacing
+   * pointer listeners or stealing an active right-hand drag. */
+  setStick(radius: number, deadzone = this.dead): void {
+    if (!(Number.isFinite(radius) && radius > 0 && deadzone >= 0 && deadzone < 1)) return
+    this.radius = radius
+    this.dead = deadzone
+    if (this.base && this.knob) {
+      const k = Math.round(radius * 0.8)
+      this.base.style.width = this.base.style.height = (radius * 2) + 'px'
+      this.base.style.margin = -radius + 'px 0 0 ' + -radius + 'px'
+      this.knob.style.width = this.knob.style.height = k + 'px'
+      this.knob.style.margin = -k / 2 + 'px 0 0 ' + -k / 2 + 'px'
+    }
+    if (this.move) this.updateStick(this.move.x, this.move.y)
+    else this.paint()
   }
 
   private updateStick(x: number, y: number): void {

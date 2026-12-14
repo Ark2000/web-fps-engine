@@ -84,6 +84,20 @@ export interface CameraRigInput {
 
 export type FootSide = 'left' | 'right'
 
+/** Optional external locomotion layer. All distances are metres and angles
+ * are radians. Values are unscaled; only the rig applies motionScale. */
+export interface CameraGait {
+  eyeHeight: number
+  bobPhase: number
+  bobWeight: number
+  bobX: number
+  bobY: number
+  forward: number
+  yaw: number
+  pitch: number
+  roll: number
+}
+
 export interface CameraRigOptions {
   eyeHeight?: number
   crouchEyeHeight?: number
@@ -264,10 +278,12 @@ export class CameraRig {
     this.land.reset(0)
     this.state.trauma = 0
     this.state.bobWeight = 0
+    this.stepIndex = Math.floor((this.state.bobPhase - Math.PI / 2) / Math.PI)
+    this.lastFov = -1
     this.prevY = NaN
   }
 
-  update(dt: number, input: CameraRigInput, elapsed = 0): void {
+  update(dt: number, input: CameraRigInput, elapsed = 0, gait?: CameraGait): void {
     const t = this.tune
     const s = this.state
     const ms = t.motionScale
@@ -287,40 +303,53 @@ export class CameraRig {
     this.wasGrounded = grounded
     s.grounded = grounded
 
-    // --- crouch eye height -------------------------------------------------------------------------------
-    const eyeTarget = input.crouch ? t.crouchEyeHeight : t.eyeHeight
-    s.eyeHeight += (eyeTarget - s.eyeHeight) * (1 - Math.exp(-t.crouchSpeed * step))
-
-    // --- figure-8 bob + footsteps ------------------------------------------------------------------------
-    const speed = Math.hypot(input.vx, input.vz)
-    s.speed = speed
-    const moving = grounded && speed > 0.15
-    const weightTarget = moving ? Math.min(1.4, speed / t.walkSpeed) : 0
-    s.bobWeight += (weightTarget - s.bobWeight) * (1 - Math.exp(-8 * step))
-    if (moving) {
-      const stride = t.stepLength * (input.sprint ? 1.25 : input.crouch ? 0.75 : 1)
-      // One footstep per π of phase: troughs of the vertical (2×) bob land on every step.
-      s.bobPhase += ((speed * step) / stride) * Math.PI
-      const idx = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
-      if (idx > this.stepIndex) {
-        this.stepIndex = idx
-        s.footsteps++
-        this.onFootstep?.((idx & 1) === 0 ? 'right' : 'left', speed)
-      }
-    } else {
-      // Ease phase toward the nearest rest point so resuming doesn't double-step.
-      this.stepIndex = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
-    }
-    s.bobX = Math.sin(s.bobPhase) * t.bobLateral * s.bobWeight * ms
-    s.bobY = (Math.cos(2 * s.bobPhase) - 1) * 0.5 * t.bobVertical * s.bobWeight * ms
-
-    // --- strafe roll ------------------------------------------------------------------------------------
+    // A supplied gait owns step timing and the eye transform. Landing,
+    // focus, zoom and impulses remain common to both locomotion paths.
     const cy = Math.cos(input.yaw)
     const sy = Math.sin(input.yaw)
     _right.set(cy, 0, -sy)
-    const side = input.vx * _right.x + input.vz * _right.z
-    const rollTarget = -Math.sign(side) * Math.min(1, Math.abs(side) / t.rollSpeed) * t.rollAngle * DEG * ms
-    s.roll += (rollTarget - s.roll) * (1 - Math.exp(-10 * step))
+    if (gait) {
+      s.eyeHeight = gait.eyeHeight
+      s.speed = Math.hypot(input.vx, input.vz)
+      s.bobPhase = gait.bobPhase
+      s.bobWeight = gait.bobWeight
+      s.bobX = gait.bobX * ms
+      s.bobY = gait.bobY * ms
+      s.roll = gait.roll * ms
+      this.stepIndex = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
+    } else {
+      // --- crouch eye height -------------------------------------------------------------------------------
+      const eyeTarget = input.crouch ? t.crouchEyeHeight : t.eyeHeight
+      s.eyeHeight += (eyeTarget - s.eyeHeight) * (1 - Math.exp(-t.crouchSpeed * step))
+
+      // --- figure-8 bob + footsteps ------------------------------------------------------------------------
+      const speed = Math.hypot(input.vx, input.vz)
+      s.speed = speed
+      const moving = grounded && speed > 0.15
+      const weightTarget = moving ? Math.min(1.4, speed / t.walkSpeed) : 0
+      s.bobWeight += (weightTarget - s.bobWeight) * (1 - Math.exp(-8 * step))
+      if (moving) {
+        const stride = t.stepLength * (input.sprint ? 1.25 : input.crouch ? 0.75 : 1)
+        // One footstep per π of phase: troughs of the vertical (2×) bob land on every step.
+        s.bobPhase += ((speed * step) / stride) * Math.PI
+        const idx = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
+        if (idx > this.stepIndex) {
+          this.stepIndex = idx
+          s.footsteps++
+          this.onFootstep?.((idx & 1) === 0 ? 'right' : 'left', speed)
+        }
+      } else {
+        // Ease phase toward the nearest rest point so resuming doesn't double-step.
+        this.stepIndex = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
+      }
+      s.bobX = Math.sin(s.bobPhase) * t.bobLateral * s.bobWeight * ms
+      s.bobY = (Math.cos(2 * s.bobPhase) - 1) * 0.5 * t.bobVertical * s.bobWeight * ms
+
+      // --- strafe roll ------------------------------------------------------------------------------------
+      const side = input.vx * _right.x + input.vz * _right.z
+      const rollTarget = -Math.sign(side) * Math.min(1, Math.abs(side) / t.rollSpeed) * t.rollAngle * DEG * ms
+      s.roll += (rollTarget - s.roll) * (1 - Math.exp(-10 * step))
+    }
 
     // --- springs ------------------------------------------------------------------------------------------
     this.punchPitch.update(step)
@@ -367,23 +396,25 @@ export class CameraRig {
     // --- compose ---------------------------------------------------------------------------------------------
     const cam = this.camera
     const lateral = s.bobX + shX
-    const down = this.punchPos.value
+    const impulse = gait ? ms : 1
+    const down = this.punchPos.value * impulse
+    const depth = shZ - (gait?.forward ?? 0) * ms
     cam.position.set(
-      input.x + _right.x * lateral + shZ * sy,
-      eyeY + s.bobY + s.landOffset - down,
-      input.z + _right.z * lateral + shZ * cy,
+      input.x + _right.x * lateral + depth * sy,
+      eyeY + s.bobY + s.landOffset * impulse - down,
+      input.z + _right.z * lateral + depth * cy,
     )
-    const pitchBob = Math.sin(2 * s.bobPhase + 0.6) * 0.0025 * s.bobWeight * ms
+    const pitchBob = gait ? gait.pitch * ms : Math.sin(2 * s.bobPhase + 0.6) * 0.0025 * s.bobWeight * ms
     _euler.set(
-      input.pitch + this.lookPitch * this.lookBlend + this.punchPitch.value * DEG + shP + pitchBob,
-      input.yaw + this.lookYaw * this.lookBlend + this.punchYaw.value * DEG + shY,
-      s.roll + this.punchRoll.value * DEG + shR,
+      input.pitch + this.lookPitch * this.lookBlend + this.punchPitch.value * DEG * impulse + shP + pitchBob,
+      input.yaw + this.lookYaw * this.lookBlend + this.punchYaw.value * DEG * impulse + shY + (gait?.yaw ?? 0) * ms,
+      s.roll + this.punchRoll.value * DEG * impulse + shR,
       'YXZ',
     )
     cam.quaternion.setFromEuler(_euler)
-    const fov = (input.fov ?? t.fov) + this.zoom.value + this.fovKick.value
+    const fov = (input.fov ?? t.fov) + this.zoom.value + this.fovKick.value * impulse
     s.fov = fov
-    if (Math.abs(fov - this.lastFov) > 1e-3) {
+    if (Math.abs(fov - this.lastFov) > 1e-3 || Math.abs(cam.fov - fov) > 1e-3) {
       cam.fov = fov
       cam.updateProjectionMatrix()
       this.lastFov = fov

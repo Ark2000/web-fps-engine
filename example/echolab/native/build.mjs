@@ -8,6 +8,7 @@ const template = path.resolve(root, '../template')
 const require = createRequire(path.join(template, 'package.json'))
 const { build } = require('esbuild')
 const sharp = require('sharp')
+const { singleThree } = await import('../template/scripts/distribution.mjs')
 
 async function embed(file) {
   const bytes = await fs.readFile(file)
@@ -30,7 +31,7 @@ await build({
   absWorkingDir: root, entryPoints: ['game-entry.mjs'], outfile:'lab.bundle.mjs',
   bundle:true, treeShaking:true, platform:'node', target:'node22', format:'esm',
   nodePaths:[path.join(template,'node_modules')], legalComments:'inline',
-  define:{__QA__:'false'}, plugins:[{name:'plates',setup(ctx){
+  define:{__QA__:'false'}, plugins:[singleThree,{name:'plates',setup(ctx){
     ctx.onLoad({filter:/\.png$/},async ({path})=>({contents:await embed(path),loader:'text'}))
   }}],
 })

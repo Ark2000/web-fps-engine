@@ -61,6 +61,9 @@ export declare class ViewModel {
     private onHolstered;
     private pendingModel;
     constructor(o?: ViewModelOptions);
+    /** Reset secondary motion on a teleport or a replay boundary. Keep the
+     * mounted model, discard any pending swap and deferred holster callback. */
+    reset(raised?: boolean): void;
     /** Set the held model without animation. */
     setModel(obj: THREE.Object3D | null): void;
     /** Raise (optionally swapping to a new model; holsters the current one first if needed). */

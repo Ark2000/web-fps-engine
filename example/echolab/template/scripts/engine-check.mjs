@@ -4,10 +4,9 @@ import { dirname, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
-import { digest, files, root } from './distribution.mjs'
+import { digest, engineDir, engineFiles, files, root } from './distribution.mjs'
 
 export const engineBase = '9d2e9c57fa55d610320179e2cb48c02a862937b9'
-export const enginePath = 'vendor/web-fps-engine'
 export const engineReport = 'reports/engine-check.json'
 
 // Start with an empty directory. The copied files exclude prebuilt code,
@@ -16,7 +15,7 @@ export async function checkEngine(project = root, installBuild = false) {
   const cache = await realpath(tmpdir())
   const prefix = resolve(cache, 'EchoLab-engine-')
   const work = await mkdtemp(prefix)
-  const source = resolve(project, enginePath)
+  const source = engineDir(project)
   const run = (...args) => {
     const r = spawnSync(process.execPath, args, {
       cwd: work,
@@ -30,7 +29,7 @@ export async function checkEngine(project = root, installBuild = false) {
     return r.stdout
   }
   try {
-    const names = await files('.', source)
+    const names = await engineFiles(source)
     const metadata = JSON.parse(await readFile(resolve(source, 'package.json'), 'utf8'))
     for (const name of [
       'docs/VIEW-LIGHT.md',
@@ -92,7 +91,10 @@ export async function checkEngine(project = root, installBuild = false) {
     `,
       ),
     )
-    const testFiles = (await files('test', work)).filter((f) => f.endsWith('.test.mjs'))
+    // The APK exporter test needs the Android SDK and skips without it.
+    const testFiles = (await files('test', work)).filter(
+      (f) => f.endsWith('.test.mjs') && f !== 'test/android.test.mjs',
+    )
     const output = run('--test', '--test-reporter=tap', ...testFiles)
     const tests = Array.from(output.matchAll(/^ok \d+ - (.+)$/gm), (m) => m[1].trim())
     assert.match(output, /^# fail 0$/m)

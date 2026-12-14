@@ -216,6 +216,7 @@ export class SequencePlayer {
     fillGaps(p.euler)
     this.seq = p
     this.time = 0
+    this.weight = 0
     this.blendT = 0
     this.outT = 0
     this.nextEvent = 0
@@ -244,22 +245,21 @@ export class SequencePlayer {
 
   /**
    * Skip to the end: remaining game-state events (`fire`, `output`, `call`) still run so logic stays consistent;
-   * SFX/captions/punches are dropped. Then blends out normally.
+   * SFX/captions/punches are dropped. Keep the playhead on the visible frame
+   * so the camera and all time-synchronised props blend out from that frame.
    */
   skip(): void {
     const s = this.seq
-    if (!s || this.phase === 'idle') return
+    if (!s || this.phase !== 'playing') return
     for (let i = this.nextEvent; i < s.events.length; i++) {
       const e = s.events[i]
       if (e.type === 'fire' || e.type === 'output' || e.type === 'call') this.dispatch(e)
+      if (this.seq !== s) return
     }
     this.nextEvent = s.events.length
-    this.time = s.duration
     this.paused = false
-    if (this.phase === 'playing') {
-      this.phase = 'blendout'
-      this.outT = 0
-    }
+    this.phase = 'blendout'
+    this.outT = 0
   }
 
   /** Sample the track pose at `t` into `pos`/`quat`; returns FOV. Zero allocations. */
@@ -319,7 +319,7 @@ export class SequencePlayer {
 
     const wIn = blendIn > 0 ? smooth(this.blendT / blendIn) : 1
     const wOut = this.phase === 'blendout' ? (blendOut > 0 ? 1 - smooth(this.outT / blendOut) : 0) : 1
-    this.weight = Math.min(wIn, wOut)
+    this.weight = wIn * wOut
 
     // Player pose = whatever the game wrote to the camera this frame.
     const cam = this.camera

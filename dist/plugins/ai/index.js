@@ -1,7 +1,9 @@
 import {
-  MASK_SIGHT,
+  MASK_SIGHT
+} from "../../chunk-C56VBN6T.js";
+import {
   clamp
-} from "../../chunk-3JXRIYFN.js";
+} from "../../chunk-SDDOPDKJ.js";
 
 // src/plugins/ai/NavGraph.ts
 var NavGraph = class {

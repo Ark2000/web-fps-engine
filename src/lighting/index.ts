@@ -29,3 +29,5 @@ export {
   type SkyDomeOptions,
   type SkyUniforms,
 } from './Atmosphere'
+export { ViewLightMount, type ViewLightMountOptions } from './ViewLightMount'
+export { createReflectorCookie, type ReflectorOptions } from './Reflector'

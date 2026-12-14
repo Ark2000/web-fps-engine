@@ -10,27 +10,61 @@ import {
   LIGHTSTYLE_PRESETS,
   LightRig,
   LightStyle,
+  ViewLightMount,
   createFlashlightCookie,
+  createReflectorCookie,
   createSkyDome,
   lightStyleLetter,
   parseLightStyle,
   resolveLightStyle,
   sampleLightStyle
-} from "./chunk-3VUG7EHI.js";
+} from "./chunk-NXWO6DWE.js";
 import {
+  BODY_CAMERA,
+  BodyCamera,
+  CameraPose,
   CameraRig,
+  CameraTransition,
   SequencePlayer,
   Spring,
   ViewModel,
   applyEase,
+  bodyCameraInput,
   catmullRom,
   noise1
-} from "./chunk-A5I2CSAL.js";
+} from "./chunk-MASIU3N5.js";
 import {
   CarryController,
+  DetentedDial,
+  GripInput,
+  GripMemory,
   InteractionSystem,
-  Inventory
-} from "./chunk-N7D223KF.js";
+  Inventory,
+  LeverStroke,
+  LinearTravel,
+  RailStroke,
+  gripReach,
+  projectTrack
+} from "./chunk-OLHNCYLR.js";
+import {
+  CanvasSurface,
+  I18n,
+  OverlayManager,
+  PerformanceMeter,
+  SystemUI,
+  clearTextCache,
+  containsPoint,
+  createUITheme,
+  drawBox,
+  drawText,
+  drawUIGlyph,
+  fitText,
+  insetRect,
+  intersectRects,
+  measureTextBlock,
+  performanceSetting,
+  wrapText
+} from "./chunk-CVBNEPE4.js";
 import {
   FOOTSTEP_SURFACES,
   MATERIAL_NAMES,
@@ -53,21 +87,23 @@ import {
   generateSfxSamples,
   materialInfo,
   meterUVs
-} from "./chunk-AJL3PPNK.js";
+} from "./chunk-HNIMXWNI.js";
 import {
   SceneBuilder,
   applyWorldUVs,
   createBrushGeometry
-} from "./chunk-Q3ZN7TMB.js";
+} from "./chunk-FN3QXWJ6.js";
 import {
-  HALF_PI,
   MASK_ALL,
   MASK_DOOR,
   MASK_PHYSICS,
   MASK_SIGHT,
   MASK_SOLID,
+  SpatialWorld
+} from "./chunk-C56VBN6T.js";
+import {
+  HALF_PI,
   PI,
-  SpatialWorld,
   TAU,
   clamp,
   createLcg,
@@ -76,7 +112,7 @@ import {
   ease,
   mix,
   wrapAngle
-} from "./chunk-3JXRIYFN.js";
+} from "./chunk-SDDOPDKJ.js";
 
 // src/core/Engine.ts
 import * as THREE from "three/webgpu";
@@ -628,8 +664,8 @@ var scratch = {
 };
 
 // src/render/RenderPipeline.ts
-import * as THREE4 from "three/webgpu";
-import { pass, uniform as uniform2, screenUV, vec4 as vec43, float as float3, clamp as clamp3 } from "three/tsl";
+import * as THREE5 from "three/webgpu";
+import { pass, uniform as uniform3, screenUV, vec4 as vec44, float as float4, clamp as clamp5 } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 
 // src/render/FastBloomNode.ts
@@ -662,6 +698,11 @@ var FastBloomNode = class extends THREE3.Node {
   radius;
   threshold;
   smoothWidth;
+  exposure = uniform(1);
+  enabled = true;
+  ready = false;
+  prefilter;
+  quarterTexel = uniform(new THREE3.Vector2());
   _levels;
   _resolutionScale;
   _targets = [];
@@ -677,6 +718,7 @@ var FastBloomNode = class extends THREE3.Node {
   constructor(inputNode, opts = {}) {
     super("vec4");
     this.inputNode = inputNode;
+    this.prefilter = !!opts.prefilter && typeof inputNode.sample === "function";
     this._levels = Math.max(1, Math.min(4, Math.round(opts.levels ?? 2)));
     this._resolutionScale = Math.max(0.125, Math.min(0.5, opts.resolutionScale ?? 0.25));
     this.strength = uniform(opts.strength ?? 1);
@@ -720,9 +762,10 @@ var FastBloomNode = class extends THREE3.Node {
     this._resolutionScale = Math.max(0.125, Math.min(0.5, scale));
     return this;
   }
-  setSize(width, height) {
-    let w = Math.max(2, Math.floor(width * this._resolutionScale));
-    let h = Math.max(2, Math.floor(height * this._resolutionScale));
+  setSize(width2, height2) {
+    let w = Math.max(2, Math.floor(width2 * this._resolutionScale));
+    let h = Math.max(2, Math.floor(height2 * this._resolutionScale));
+    this.quarterTexel.value.set(0.25 / w, 0.25 / h);
     for (let i = 0; i < this._levels; i++) {
       const rt = this._targets[i];
       if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
@@ -745,6 +788,7 @@ var FastBloomNode = class extends THREE3.Node {
     }
   }
   updateBefore(frame) {
+    if (!this.enabled && this.ready) return;
     const { renderer } = frame;
     _rendererState = THREE3.RendererUtils.resetRendererState(renderer, _rendererState);
     const size = renderer.getDrawingBufferSize(_size);
@@ -778,6 +822,7 @@ var FastBloomNode = class extends THREE3.Node {
       }
     }
     THREE3.RendererUtils.restoreRendererState(renderer, _rendererState);
+    this.ready = true;
     return void 0;
   }
   setup(builder) {
@@ -787,11 +832,18 @@ var FastBloomNode = class extends THREE3.Node {
       m.name = "WfeFastBloom_HighPass";
       m.contextNode = sharedContext;
       m.fragmentNode = Fn(() => {
-        const col = this.inputNode;
-        const lum = luminance(col.rgb);
-        const soft = smoothstep(this.threshold, this.threshold.add(max(this.smoothWidth, float(1e-3))), lum);
-        const karis = float(1).div(float(1).add(lum.mul(0.25)));
-        return vec4(col.rgb.mul(soft).mul(karis), float(1));
+        const end = this.threshold.add(max(this.smoothWidth, float(1e-3)));
+        const extract = (col) => {
+          const lum = luminance(col.rgb).mul(this.exposure);
+          const soft = smoothstep(this.threshold, end, lum);
+          return col.rgb.mul(soft).div(float(1).add(lum.mul(0.25)));
+        };
+        if (!this.prefilter) return vec4(extract(this.inputNode), float(1));
+        const a = this.quarterTexel;
+        const b = vec2(a.x, a.y.negate());
+        const tap = (st) => extract(this.inputNode.sample(st));
+        const sum = tap(uv().add(a)).add(tap(uv().sub(a))).add(tap(uv().add(b))).add(tap(uv().sub(b)));
+        return vec4(sum.mul(0.25), float(1));
       })();
       m.needsUpdate = true;
       this._highPassMat = m;
@@ -931,78 +983,339 @@ var DynamicResolution = class {
   }
 };
 
+// src/render/AutoExposure.ts
+var clamp2 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+var bounded = (v, fallback, lo, hi) => Number.isFinite(v) ? clamp2(v, lo, hi) : fallback;
+var empty = { luminance: 0, highlights: 0, p90: 0, p99: 0, peak: 0, coverage: 0 };
+function measureLuminance(values) {
+  const stops = new Float32Array(values.length);
+  let count = 0;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (Number.isFinite(v) && v > 0) stops[count++] = Math.log2(v);
+  }
+  if (!count || count < values.length * 0.05) return null;
+  const sorted = stops.subarray(0, count).sort();
+  const mean = (start, end) => {
+    const lo = Math.floor(start * count);
+    const hi = Math.ceil(end * count);
+    let sum = 0;
+    for (let i = lo; i < hi; i++) sum += sorted[i];
+    return 2 ** (sum / (hi - lo));
+  };
+  const percentile = (p) => 2 ** sorted[Math.ceil(count * p) - 1];
+  return {
+    luminance: mean(0.15, 0.85),
+    highlights: mean(0.75, 0.95),
+    p90: percentile(0.9),
+    p99: percentile(0.99),
+    peak: percentile(1),
+    coverage: count / values.length
+  };
+}
+var AutoExposure = class {
+  options;
+  active;
+  paused = false;
+  locked = false;
+  reduced;
+  ev = 0;
+  goal = 0;
+  reading = empty;
+  samples = 0;
+  nextRead = 0;
+  pending = false;
+  error = null;
+  generation = 0;
+  constructor(config = true) {
+    const o = typeof config === "object" ? config : {};
+    this.options = Object.freeze({
+      key: bounded(o.key, 0.12, 1e-6, 16),
+      response: bounded(o.response, 0.6, 0, 1),
+      minMultiplier: bounded(o.minMultiplier, 0.4, 1 / 64, 1),
+      maxMultiplier: bounded(o.maxMultiplier, 4, 1, 64),
+      darkHalfLife: bounded(o.darkHalfLife, 1.4, 0.02, 30),
+      brightHalfLife: bounded(o.brightHalfLife, 0.23, 0.02, 30),
+      highlightLimit: bounded(o.highlightLimit, 0.85, 0.01, 100),
+      deadBand: bounded(o.deadBand, 0.05, 0, 1),
+      meterHz: bounded(o.meterHz, 10, 1, 30),
+      centerWeight: bounded(o.centerWeight, 0, 0, 0.6),
+      foregroundDistance: bounded(o.foregroundDistance, 0, 0, 1e3),
+      reducedFlash: o.reducedFlash ?? false
+    });
+    this.active = config !== false;
+    this.reduced = this.options.reducedFlash;
+  }
+  get multiplier() {
+    return 2 ** this.ev;
+  }
+  get enabled() {
+    return this.active;
+  }
+  get running() {
+    return this.active && !this.paused && !this.locked;
+  }
+  get needsSample() {
+    return this.running && !this.pending && this.nextRead <= 1e-8;
+  }
+  /** Invalidate outstanding GPU work without jumping to another exposure. */
+  invalidate() {
+    this.generation++;
+    this.nextRead = 0;
+    this.goal = this.ev;
+  }
+  /** Reset history, keeping the current on/off, lock and pause modes. */
+  reset(multiplier = 1) {
+    this.ev = this.active ? this.toEV(multiplier) : 0;
+    this.invalidate();
+    this.reading = empty;
+    this.samples = 0;
+    this.error = null;
+  }
+  toEV(multiplier) {
+    return Math.log2(bounded(multiplier, 1, this.options.minMultiplier, this.options.maxMultiplier));
+  }
+  /** Switching off restores manual exposure immediately, including any player compensation. */
+  setEnabled(enabled) {
+    if (this.active === enabled) return;
+    this.active = enabled;
+    this.locked = false;
+    this.reset();
+  }
+  setPaused(paused) {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    this.invalidate();
+  }
+  setReducedFlash(reduced) {
+    if (reduced === this.reduced) return;
+    this.reduced = reduced;
+    this.invalidate();
+  }
+  /** Use lock(1) for equal-exposure A/B captures, or lock() to hold the current gain. */
+  lock(multiplier) {
+    this.locked = true;
+    if (multiplier !== void 0 && this.active) this.ev = this.toEV(multiplier);
+    this.invalidate();
+  }
+  unlock() {
+    if (!this.locked) return;
+    this.locked = false;
+    this.invalidate();
+  }
+  /** Feed linear luminances directly, e.g. from a custom meter or deterministic test. */
+  meter(values) {
+    if (!this.running) return;
+    const reading = measureLuminance(values);
+    this.error = null;
+    this.reading = reading ?? empty;
+    if (!reading) {
+      this.goal = this.ev;
+      return;
+    }
+    this.samples++;
+    const o = this.options;
+    const middle = o.response * Math.log2(o.key / reading.luminance);
+    const headroom = Math.log2(o.highlightLimit / reading.highlights);
+    const desired = middle - 0.65 * Math.max(0, middle - headroom);
+    const limit = this.reduced ? Math.min(o.maxMultiplier, 1.6) : o.maxMultiplier;
+    const next = clamp2(desired, Math.log2(o.minMultiplier), Math.log2(limit));
+    if (Math.abs(next - this.goal) >= o.deadBand) this.goal = next;
+  }
+  /** Advance once per rendered frame. Ignore discontinuities instead of integrating a pause. */
+  update(dt) {
+    if (!this.running || !(dt > 0)) return;
+    if (dt > 0.25) {
+      this.invalidate();
+      return;
+    }
+    this.nextRead -= dt;
+    const half = this.goal > this.ev ? this.options.darkHalfLife : this.options.brightHalfLife * (this.reduced ? 0.55 : 1);
+    this.ev += (this.goal - this.ev) * (1 - 2 ** (-dt / half));
+  }
+  /** Issue at most one transfer at a time. Never wait on the rendering path. */
+  async capture(read) {
+    if (!this.needsSample) return;
+    const generation = this.generation;
+    this.pending = true;
+    this.nextRead = 1 / this.options.meterHz;
+    try {
+      const values = await read();
+      if (generation === this.generation) this.meter(values);
+    } catch (err) {
+      if (generation === this.generation) {
+        this.error = err instanceof Error ? err.message : String(err);
+        this.nextRead = 2;
+        this.goal = 0;
+      }
+    } finally {
+      this.pending = false;
+    }
+  }
+  snapshot() {
+    return {
+      ...this.reading,
+      enabled: this.active,
+      paused: this.paused,
+      locked: this.locked,
+      reducedFlash: this.reduced,
+      multiplier: this.multiplier,
+      target: 2 ** this.goal,
+      ev: this.ev,
+      samples: this.samples,
+      pending: this.pending,
+      error: this.error
+    };
+  }
+};
+
+// src/render/ExposureMeter.ts
+import * as THREE4 from "three/webgpu";
+import { Fn as Fn2, clamp as clamp3, dot, float as float2, floor, log2, max as max2, texture as texture2, uniform as uniform2, uv as uv2, vec2 as vec22, vec3, vec4 as vec42 } from "three/tsl";
+var width = 32;
+var height = 18;
+var floorEV = -20;
+var rangeEV = 36;
+var ExposureMeter = class {
+  constructor(source, foregroundDistance, centerWeight) {
+    this.foregroundDistance = foregroundDistance;
+    this.target.texture.name = "WfeExposure.logLuminance";
+    this.material.name = this.quad.name = "WfeExposure [Meter]";
+    this.material.depthTest = this.material.depthWrite = false;
+    const color = texture2(source.texture);
+    const depth = source.depthTexture && foregroundDistance > 0 ? texture2(source.depthTexture) : null;
+    this.material.fragmentNode = Fn2(() => {
+      const sample = (grid) => {
+        const d = grid.sub(0.5);
+        const st = centerWeight > 0 ? d.mul(d.mul(d).mul(4 * centerWeight).add(1 - centerWeight)).add(0.5) : grid;
+        const light = dot(color.sample(st).rgb, vec3(0.2126, 0.7152, 0.0722));
+        const ev = log2(max2(light, float2(2 ** floorEV)));
+        const normalized = clamp3(ev.sub(floorEV).div(rangeEV), 0, 1);
+        const code = floor(normalized.mul(65534).add(1.5));
+        const high = floor(code.div(256));
+        const bytes = vec22(high, code.sub(high.mul(256))).div(255);
+        let valid = light.greaterThan(0);
+        if (depth) {
+          valid = valid.and(st.y.lessThan(0.5).or(depth.sample(st).r.greaterThanEqual(this.depthCut)));
+        }
+        return valid.select(bytes, vec22(0));
+      };
+      const offset = vec22(0.25 / width, 0.25 / height);
+      return vec42(sample(uv2().sub(offset)), sample(uv2().add(offset)));
+    })();
+  }
+  foregroundDistance;
+  target = new THREE4.RenderTarget(width, height, {
+    type: THREE4.UnsignedByteType,
+    depthBuffer: false,
+    minFilter: THREE4.NearestFilter,
+    magFilter: THREE4.NearestFilter,
+    generateMipmaps: false
+  });
+  material = new THREE4.NodeMaterial();
+  quad = new THREE4.QuadMesh(this.material);
+  depthCut = uniform2(0);
+  values = new Float32Array(width * height * 2);
+  state;
+  async read(renderer, camera) {
+    const { near, far } = camera;
+    const distance = Math.max(near, this.foregroundDistance);
+    this.depthCut.value = far * (distance - near) / (distance * (far - near));
+    this.state = THREE4.RendererUtils.resetRendererState(renderer, this.state);
+    try {
+      renderer.setRenderTarget(this.target);
+      this.quad.render(renderer);
+    } finally {
+      THREE4.RendererUtils.restoreRendererState(renderer, this.state);
+    }
+    const data = await renderer.readRenderTargetPixelsAsync(this.target, 0, 0, width, height);
+    if (!(data instanceof Uint8Array) || data.length !== this.values.length * 2) {
+      throw new Error("Exposure meter requires packed RGBA8 readback");
+    }
+    for (let i = 0; i < this.values.length; i++) {
+      const code = data[i * 2] * 256 + data[i * 2 + 1];
+      this.values[i] = code === 0 ? 0 : 2 ** (floorEV + (code - 1) * rangeEV / 65534);
+    }
+    return this.values;
+  }
+  dispose() {
+    this.material.dispose();
+    this.target.dispose();
+  }
+};
+
 // src/render/chunks/tsl.ts
 import {
-  Fn as Fn2,
-  float as float2,
-  vec2 as vec22,
-  vec3,
-  vec4 as vec42,
-  dot,
+  Fn as Fn3,
+  float as float3,
+  vec2 as vec23,
+  vec3 as vec32,
+  vec4 as vec43,
+  dot as dot2,
   fract,
   sin,
-  clamp as clamp2,
+  clamp as clamp4,
   pow,
   mix as mix3,
   smoothstep as smoothstep2,
-  max as max2,
+  max as max3,
   length,
   sub,
   mul,
   add
 } from "three/tsl";
-var acesFilm = Fn2(([col]) => {
-  const x = max2(col, vec3(0));
+var acesFilm = Fn3(([col]) => {
+  const x = max3(col, vec32(0));
   const a = x.mul(x.mul(2.51).add(0.03));
   const b = x.mul(x.mul(2.43).add(0.59)).add(0.14);
-  return clamp2(a.div(b), 0, 1);
+  return clamp4(a.div(b), 0, 1);
 });
-var linearToSrgb = Fn2(([col]) => {
-  const c = clamp2(col, 0, 1);
+var linearToSrgb = Fn3(([col]) => {
+  const c = clamp4(col, 0, 1);
   const lo = c.mul(12.92);
-  const hi = pow(c, vec3(1 / 2.4)).mul(1.055).sub(0.055);
+  const hi = pow(c, vec32(1 / 2.4)).mul(1.055).sub(0.055);
   return mix3(lo, hi, smoothstep2(31308e-7, 31309e-7, c));
 });
-var hash12 = Fn2(([p]) => {
-  const h = dot(p, vec22(127.1, 311.7));
+var hash12 = Fn3(([p]) => {
+  const h = dot2(p, vec23(127.1, 311.7));
   return fract(sin(h).mul(43758.5453123));
 });
-var triangularDither = Fn2(([uvNode, timeNode]) => {
-  const seed = uvNode.mul(vec22(1920, 1080)).add(fract(timeNode.mul(13.37)).mul(97));
+var triangularDither = Fn3(([uvNode, timeNode]) => {
+  const seed = uvNode.mul(vec23(1920, 1080)).add(fract(timeNode.mul(13.37)).mul(97));
   const r1 = hash12(seed);
-  const r2 = hash12(seed.add(vec22(17.13, 31.7)));
+  const r2 = hash12(seed.add(vec23(17.13, 31.7)));
   return r1.add(r2).sub(1).div(255);
 });
-var filmGrain = Fn2(([uvNode, timeNode, amount]) => {
-  const seed = uvNode.mul(vec22(1280, 720)).add(fract(timeNode.mul(24)).mul(vec22(137, 293)));
+var filmGrain = Fn3(([uvNode, timeNode, amount]) => {
+  const seed = uvNode.mul(vec23(1280, 720)).add(fract(timeNode.mul(24)).mul(vec23(137, 293)));
   const n = hash12(seed).sub(0.5);
   return n.mul(amount);
 });
-var vignette = Fn2(([uvNode, strength, softness]) => {
-  const d = length(sub(uvNode, vec22(0.5, 0.5)));
-  const v = smoothstep2(float2(0.85), max2(float2(0.1), float2(0.85).sub(softness)), d);
-  return mix3(float2(1).sub(strength), float2(1), v);
+var vignette = Fn3(([uvNode, strength, softness]) => {
+  const d = length(sub(uvNode, vec23(0.5, 0.5)));
+  const v = smoothstep2(float3(0.85), max3(float3(0.1), float3(0.85).sub(softness)), d);
+  return mix3(float3(1).sub(strength), float3(1), v);
 });
-var wfeOpticalGrade = Fn2(([col, warmth, contrast]) => {
-  const luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  const shadowTint = vec3(0.95, 0.99, 1.05);
-  const highTint = mix3(vec3(1, 1, 1), vec3(1.05, 1.01, 0.94), warmth);
+var wfeOpticalGrade = Fn3(([col, warmth, contrast]) => {
+  const luma = dot2(col, vec32(0.2126, 0.7152, 0.0722));
+  const shadowTint = vec32(0.95, 0.99, 1.05);
+  const highTint = mix3(vec32(1, 1, 1), vec32(1.05, 1.01, 0.94), warmth);
   const graded = col.mul(mix3(shadowTint, highTint, smoothstep2(0.14, 0.78, luma)));
-  const contrasted = mix3(graded, graded.mul(graded).mul(float2(3).sub(graded.mul(2))), contrast);
-  return clamp2(contrasted, 0, 1);
+  const contrasted = mix3(graded, graded.mul(graded).mul(float3(3).sub(graded.mul(2))), contrast);
+  return clamp4(contrasted, 0, 1);
 });
 function buildDefaultGradeNode(ctx) {
-  return Fn2(() => {
-    const aoFactor = mix3(float2(1), clamp2(ctx.ao, 0, 1), ctx.aoStrength);
-    const halationBloom = ctx.bloom.rgb.mul(vec3(1.04, 0.99, 0.94));
+  return Fn3(() => {
+    const aoFactor = mix3(float3(1), clamp4(ctx.ao, 0, 1), ctx.aoStrength);
+    const halationBloom = ctx.bloom.rgb.mul(vec32(1.04, 0.99, 0.94));
     const hdr = add(mul(ctx.color.rgb, aoFactor), mul(halationBloom, ctx.bloomStrength)).mul(ctx.exposure);
     const mapped = acesFilm(hdr);
     const graded = wfeOpticalGrade(mapped, ctx.warmth, ctx.contrast);
-    const vig = vignette(ctx.uv, ctx.vignetteStrength, float2(0.55));
+    const vig = vignette(ctx.uv, ctx.vignetteStrength, float3(0.55));
     const gr = filmGrain(ctx.uv, ctx.time, ctx.grainStrength);
-    const srgb = linearToSrgb(clamp2(graded.mul(vig).add(gr), 0, 1));
-    const dithered = clamp2(srgb.add(triangularDither(ctx.uv, ctx.time)), 0, 1);
-    return vec42(dithered, float2(1));
+    const srgb = linearToSrgb(clamp4(graded.mul(vig).add(gr), 0, 1));
+    const dithered = clamp4(srgb.add(triangularDither(ctx.uv, ctx.time)), 0, 1);
+    return vec43(dithered, float3(1));
   })();
 }
 
@@ -1013,10 +1326,15 @@ var RenderPipeline2 = class {
   camera;
   pipeline;
   dynRes;
+  autoExposure;
   uniforms;
   gradeBuilder;
   bloomCfg;
   aoCfg;
+  gradeExposure = uniform3(1);
+  exposureAwareBloom;
+  meter = null;
+  lastElapsed;
   scenePass;
   bloomNode = null;
   aoNode = null;
@@ -1031,24 +1349,27 @@ var RenderPipeline2 = class {
     this.camera = opts.camera;
     this.bloomCfg = opts.bloom === void 0 ? {} : opts.bloom;
     this.aoCfg = opts.ao === void 0 ? {} : opts.ao;
+    this.autoExposure = new AutoExposure(opts.autoExposure ?? false);
+    this.exposureAwareBloom = this.bloomCfg !== false && (this.bloomCfg.exposureAware ?? this.autoExposure.enabled);
+    this.gradeExposure.value = opts.exposure ?? 1;
     this.gradeBuilder = opts.gradeNode ?? ((ctx) => buildDefaultGradeNode(ctx));
     this.dynRes = opts.dynamicResolution === false ? null : new DynamicResolution(opts.dynamicResolution);
     const bloomOn = this.bloomCfg !== false && engine.tier.bloomLevels > 0;
     const aoOn = this.aoCfg !== false && engine.tier.ao !== "off";
     this.uniforms = {
-      pixel: uniform2(new THREE4.Vector2(1 / 1280, 1 / 720)),
-      time: uniform2(0),
-      near: uniform2(this.camera.near),
-      far: uniform2(this.camera.far),
-      bloomStrength: uniform2(bloomOn ? typeof this.bloomCfg === "object" ? this.bloomCfg.strength ?? 0.35 : 0.35 : 0),
-      aoStrength: uniform2(aoOn ? 1 : 0),
-      exposure: uniform2(opts.exposure ?? 1),
-      vignetteStrength: uniform2(opts.vignette ?? 0.28),
-      grainStrength: uniform2(opts.grain ?? 0.018),
-      warmth: uniform2(opts.warmth ?? 0.35),
-      contrast: uniform2(opts.contrast ?? 0.12)
+      pixel: uniform3(new THREE5.Vector2(1 / 1280, 1 / 720)),
+      time: uniform3(0),
+      near: uniform3(this.camera.near),
+      far: uniform3(this.camera.far),
+      bloomStrength: uniform3(bloomOn ? typeof this.bloomCfg === "object" ? this.bloomCfg.strength ?? 0.35 : 0.35 : 0),
+      aoStrength: uniform3(aoOn ? 1 : 0),
+      exposure: uniform3(opts.exposure ?? 1),
+      vignetteStrength: uniform3(opts.vignette ?? 0.28),
+      grainStrength: uniform3(opts.grain ?? 0.018),
+      warmth: uniform3(opts.warmth ?? 0.35),
+      contrast: uniform3(opts.contrast ?? 0.12)
     };
-    this.pipeline = new THREE4.RenderPipeline(engine.renderer);
+    this.pipeline = new THREE5.RenderPipeline(engine.renderer);
     this.pipeline.outputColorTransform = false;
     this.rebuildGraph(engine.tier);
     const w = typeof window !== "undefined" ? window.innerWidth : 1280;
@@ -1057,6 +1378,9 @@ var RenderPipeline2 = class {
   }
   get renderWidth() {
     return this.width;
+  }
+  get effectiveExposure() {
+    return this.uniforms.exposure.value * this.autoExposure.multiplier;
   }
   get renderHeight() {
     return this.height;
@@ -1067,13 +1391,14 @@ var RenderPipeline2 = class {
   }
   /** Rebuild the TSL post-processing node graph for a given quality tier. */
   rebuildGraph(tier) {
+    this.releaseGraph();
     this.scenePass = pass(this.scene, this.camera);
     const sceneColor = this.scenePass.getTextureNode("output");
     const sceneDepth = this.scenePass.getTextureNode("depth");
     const viewDistance = this.scenePass.getViewZNode().negate();
     const linearDepth = this.scenePass.getLinearDepthNode();
     const useBloom = this.bloomCfg !== false && tier.bloomLevels > 0;
-    let bloomOut = vec43(0, 0, 0, 0);
+    let bloomOut = vec44(0, 0, 0, 0);
     if (useBloom) {
       const cfg = typeof this.bloomCfg === "object" ? this.bloomCfg : {};
       const strength = cfg.strength ?? 0.35;
@@ -1092,7 +1417,8 @@ var RenderPipeline2 = class {
           threshold,
           smoothWidth: cfg.smoothWidth ?? 0.15,
           levels: cfg.levels ?? tier.bloomLevels,
-          resolutionScale: cfg.resolutionScale ?? 0.25
+          resolutionScale: cfg.resolutionScale ?? 0.25,
+          prefilter: this.exposureAwareBloom
         });
       }
       this.uniforms.bloomStrength.value = strength;
@@ -1102,7 +1428,7 @@ var RenderPipeline2 = class {
       this.uniforms.bloomStrength.value = 0;
     }
     const useAO = this.aoCfg !== false && tier.ao !== "off";
-    let aoOut = float3(1);
+    let aoOut = float4(1);
     if (useAO) {
       const cfg = typeof this.aoCfg === "object" ? this.aoCfg : {};
       this.aoNode = gtao(sceneDepth, null, this.camera);
@@ -1114,11 +1440,13 @@ var RenderPipeline2 = class {
       if (cfg.samples !== void 0) this.aoNode.samples.value = cfg.samples;
       else this.aoNode.samples.value = tier.ao === "full" ? 12 : 8;
       this.uniforms.aoStrength.value = 1;
-      aoOut = clamp3(this.aoNode.getTextureNode().r, 0, 1);
+      aoOut = clamp5(this.aoNode.getTextureNode().r, 0, 1);
     } else {
       this.aoNode = null;
       this.uniforms.aoStrength.value = 0;
     }
+    const bloomTexture = this.bloomNode?.getTextureNode();
+    const aoTexture = this.aoNode?.getTextureNode();
     const ctx = {
       color: sceneColor,
       depth: sceneDepth,
@@ -1133,11 +1461,23 @@ var RenderPipeline2 = class {
       far: this.uniforms.far,
       bloomStrength: this.uniforms.bloomStrength,
       aoStrength: this.uniforms.aoStrength,
-      exposure: this.uniforms.exposure,
+      exposure: this.gradeExposure,
       vignetteStrength: this.uniforms.vignetteStrength,
       grainStrength: this.uniforms.grainStrength,
       warmth: this.uniforms.warmth,
       contrast: this.uniforms.contrast,
+      sampleAt: (uv5) => {
+        const depth = sceneDepth.sample(uv5).r;
+        const near = this.uniforms.near;
+        const far = this.uniforms.far;
+        return {
+          color: sceneColor.sample(uv5),
+          depth,
+          viewDistance: near.mul(far).div(far.sub(depth.mul(far.sub(near)))),
+          bloom: bloomTexture ? bloomTexture.sample(uv5) : bloomOut,
+          ao: aoTexture ? clamp5(aoTexture.sample(uv5).r, 0, 1) : aoOut
+        };
+      },
       scenePass: this.scenePass
     };
     const graded = this.gradeBuilder(ctx);
@@ -1169,34 +1509,65 @@ var RenderPipeline2 = class {
     this.uniforms.near.value = this.camera.near;
     this.uniforms.far.value = this.camera.far;
   }
-  render(dt, elapsed = 0) {
+  render(dt, elapsed) {
     if (this.dynRes?.update(dt, this.engine.stats)) {
       this.resize(this.cssWidth, this.cssHeight);
     }
-    this.uniforms.time.value = elapsed;
+    this.uniforms.time.value = elapsed ?? 0;
     this.uniforms.near.value = this.camera.near;
     this.uniforms.far.value = this.camera.far;
+    const advance = elapsed === void 0 || elapsed !== this.lastElapsed;
+    if (elapsed !== void 0 && this.lastElapsed !== void 0 && (elapsed < this.lastElapsed || elapsed - this.lastElapsed > 0.35)) this.autoExposure.invalidate();
+    this.lastElapsed = elapsed;
+    if (advance && !this.engine.isPaused) this.autoExposure.update(dt);
+    this.gradeExposure.value = this.effectiveExposure;
+    if (this.bloomNode && this.bloomCfg) {
+      const gain = Math.max(1e-4, this.gradeExposure.value);
+      if (this.bloomNode instanceof FastBloomNode) {
+        this.bloomNode.enabled = this.uniforms.bloomStrength.value !== 0;
+        if (this.exposureAwareBloom) this.bloomNode.exposure.value = gain;
+      } else if (this.exposureAwareBloom) {
+        this.bloomNode.threshold.value = (this.bloomCfg.threshold ?? 0.9) / gain;
+        this.bloomNode.smoothWidth.value = (this.bloomCfg.smoothWidth ?? 0.15) / gain;
+      }
+    }
     this.pipeline.render();
+    if (advance && !this.engine.isPaused && this.autoExposure.needsSample) {
+      void this.autoExposure.capture(() => {
+        const { foregroundDistance, centerWeight } = this.autoExposure.options;
+        this.meter ??= new ExposureMeter(this.scenePass.renderTarget, foregroundDistance, centerWeight);
+        return this.meter.read(this.engine.renderer, this.camera);
+      });
+    }
+  }
+  releaseGraph() {
+    this.autoExposure.invalidate();
+    this.meter?.dispose();
+    this.meter = null;
+    this.bloomNode?.dispose();
+    this.aoNode?.dispose();
+    this.scenePass?.dispose();
   }
   dispose() {
+    this.releaseGraph();
     this.pipeline.dispose();
   }
 };
 
 // src/render/PlanarReflection.ts
-import * as THREE5 from "three/webgpu";
+import * as THREE6 from "three/webgpu";
 import {
-  Fn as Fn3,
-  texture as texture2,
-  uniform as uniform3,
+  Fn as Fn4,
+  texture as texture3,
+  uniform as uniform4,
   screenUV as screenUV2,
-  vec2 as vec24,
-  vec3 as vec33,
-  float as float4,
-  clamp as clamp4,
-  max as max3,
+  vec2 as vec25,
+  vec3 as vec34,
+  float as float5,
+  clamp as clamp6,
+  max as max4,
   pow as pow2,
-  dot as dot2,
+  dot as dot3,
   normalize,
   normalWorld,
   positionWorld,
@@ -1217,19 +1588,19 @@ var PlanarReflection = class {
   _savedVis = [];
   constructor(opts = {}) {
     this._planeY = opts.planeY ?? 0;
-    this.planeY = uniform3(this._planeY);
+    this.planeY = uniform4(this._planeY);
     this.resolutionScale = Math.max(0.15, Math.min(0.75, opts.resolutionScale ?? 0.35));
     this.updateEvery = Math.max(1, Math.round(opts.updateEvery ?? 1));
     this.excludeObjects = opts.excludeObjects ? [...opts.excludeObjects] : [];
-    this.target = new THREE5.RenderTarget(this._width, this._height, {
-      minFilter: THREE5.LinearFilter,
-      magFilter: THREE5.LinearFilter,
+    this.target = new THREE6.RenderTarget(this._width, this._height, {
+      minFilter: THREE6.LinearFilter,
+      magFilter: THREE6.LinearFilter,
       depthBuffer: true,
-      type: THREE5.UnsignedByteType
+      type: THREE6.UnsignedByteType
     });
     this.target.texture.name = "WfePlanarReflection";
     this.target.texture.generateMipmaps = false;
-    this.camera = new THREE5.PerspectiveCamera(65, 16 / 9, 0.08, 120);
+    this.camera = new THREE6.PerspectiveCamera(65, 16 / 9, 0.08, 120);
   }
   get texture() {
     return this.target.texture;
@@ -1269,8 +1640,8 @@ var PlanarReflection = class {
     cam.updateProjectionMatrix();
     cam.position.copy(mainCamera.position);
     cam.position.y = 2 * this._planeY - mainCamera.position.y;
-    const fwd = new THREE5.Vector3(0, 0, -1).applyQuaternion(mainCamera.quaternion);
-    const up = new THREE5.Vector3(0, 1, 0).applyQuaternion(mainCamera.quaternion);
+    const fwd = new THREE6.Vector3(0, 0, -1).applyQuaternion(mainCamera.quaternion);
+    const up = new THREE6.Vector3(0, 1, 0).applyQuaternion(mainCamera.quaternion);
     fwd.y = -fwd.y;
     up.y = -up.y;
     cam.up.copy(up);
@@ -1296,40 +1667,40 @@ var PlanarReflection = class {
   }
 };
 function planarReflectionNode(reflection, opts = {}) {
-  const uStrength = uniform3(opts.strength ?? 0.42);
-  const uPower = uniform3(opts.fresnelPower ?? 3.2);
-  const uDistort = uniform3(opts.distortion ?? 4e-3);
+  const uStrength = uniform4(opts.strength ?? 0.42);
+  const uPower = uniform4(opts.fresnelPower ?? 3.2);
+  const uDistort = uniform4(opts.distortion ?? 4e-3);
   const tint = opts.tint ?? [0.95, 0.96, 1];
-  return Fn3(() => {
+  return Fn4(() => {
     const viewDir = normalize(cameraPosition.sub(positionWorld));
-    const ndv = clamp4(dot2(normalize(normalWorld), viewDir), 0, 1);
-    const fresnel = pow2(float4(1).sub(ndv), uPower).mul(0.85).add(0.15);
-    const wobble = vec24(
+    const ndv = clamp6(dot3(normalize(normalWorld), viewDir), 0, 1);
+    const fresnel = pow2(float5(1).sub(ndv), uPower).mul(0.85).add(0.15);
+    const wobble = vec25(
       positionWorld.x.mul(1.7).sin().mul(uDistort),
       positionWorld.z.mul(1.9).cos().mul(uDistort)
     );
-    const ruv = clamp4(vec24(screenUV2.x, float4(1).sub(screenUV2.y)).add(wobble), vec24(2e-3), vec24(0.998));
-    const refl = texture2(reflection.texture, ruv).rgb;
-    const fadeDist = clamp4(float4(1).sub(cameraPosition.sub(positionWorld).length().div(42)), 0, 1);
-    return refl.mul(vec33(tint[0], tint[1], tint[2])).mul(fresnel).mul(uStrength).mul(max3(fadeDist, float4(0.15)));
+    const ruv = clamp6(vec25(screenUV2.x, float5(1).sub(screenUV2.y)).add(wobble), vec25(2e-3), vec25(0.998));
+    const refl = texture3(reflection.texture, ruv).rgb;
+    const fadeDist = clamp6(float5(1).sub(cameraPosition.sub(positionWorld).length().div(42)), 0, 1);
+    return refl.mul(vec34(tint[0], tint[1], tint[2])).mul(fresnel).mul(uStrength).mul(max4(fadeDist, float5(0.15)));
   })();
 }
 
 // src/render/LiveMonitor.ts
-import * as THREE6 from "three/webgpu";
+import * as THREE7 from "three/webgpu";
 import {
-  Fn as Fn4,
-  texture as texture3,
-  uniform as uniform4,
-  uv as uv2,
-  vec2 as vec25,
-  vec3 as vec34,
-  vec4 as vec44,
-  float as float5,
+  Fn as Fn5,
+  texture as texture4,
+  uniform as uniform5,
+  uv as uv3,
+  vec2 as vec26,
+  vec3 as vec35,
+  vec4 as vec45,
+  float as float6,
   sin as sin2,
   fract as fract2,
-  dot as dot3,
-  clamp as clamp5,
+  dot as dot4,
+  clamp as clamp7,
   smoothstep as smoothstep3
 } from "three/tsl";
 var LiveMonitor = class {
@@ -1345,15 +1716,15 @@ var LiveMonitor = class {
     const h = Math.max(32, Math.round(opts.height ?? 180));
     this.fps = Math.max(1, opts.fps ?? 15);
     this.excludeObjects = opts.excludeObjects ? [...opts.excludeObjects] : [];
-    this.target = new THREE6.RenderTarget(w, h, {
-      minFilter: THREE6.LinearFilter,
-      magFilter: THREE6.LinearFilter,
+    this.target = new THREE7.RenderTarget(w, h, {
+      minFilter: THREE7.LinearFilter,
+      magFilter: THREE7.LinearFilter,
       depthBuffer: true,
-      type: THREE6.UnsignedByteType
+      type: THREE7.UnsignedByteType
     });
     this.target.texture.name = "WfeLiveMonitor";
     this.target.texture.generateMipmaps = false;
-    this.camera = new THREE6.PerspectiveCamera(opts.fov ?? 58, w / h, opts.near ?? 0.1, opts.far ?? 60);
+    this.camera = new THREE7.PerspectiveCamera(opts.fov ?? 58, w / h, opts.near ?? 0.1, opts.far ?? 60);
   }
   get texture() {
     return this.target.texture;
@@ -1444,37 +1815,37 @@ var PoseHistory = class {
   }
 };
 function createMonitorMaterial(monitor, opts = {}) {
-  const uTime = opts.time ?? uniform4(0);
-  const uScan = uniform4(opts.scanlines ?? 0.16);
-  const uStatic = uniform4(opts.staticAmount ?? 0.06);
-  const uBright = uniform4(opts.brightness ?? 1.25);
+  const uTime = opts.time ?? uniform5(0);
+  const uScan = uniform5(opts.scanlines ?? 0.16);
+  const uStatic = uniform5(opts.staticAmount ?? 0.06);
+  const uBright = uniform5(opts.brightness ?? 1.25);
   const scanCount = opts.scanlineCount ?? 140;
   const tint = opts.tint ?? [0.88, 0.97, 0.94];
-  const mat = new THREE6.MeshBasicNodeMaterial({ fog: false });
-  mat.colorNode = Fn4(() => {
-    const st = uv2();
-    const base = texture3(monitor.texture, st).rgb;
-    const scan = sin2(st.y.mul(float5(scanCount * Math.PI * 2))).mul(0.5).add(0.5);
-    const scanMul = float5(1).sub(uScan.mul(scan));
-    const snow = fract2(sin2(dot3(st.mul(vec25(240, 140)).add(uTime.mul(19)), vec25(12.9898, 78.233))).mul(43758.5453));
-    const vig = clamp5(
-      smoothstep3(0, 0.08, st.x).mul(smoothstep3(0, 0.08, float5(1).sub(st.x))).mul(smoothstep3(0, 0.08, st.y)).mul(smoothstep3(0, 0.08, float5(1).sub(st.y))),
+  const mat = new THREE7.MeshBasicNodeMaterial({ fog: false });
+  mat.colorNode = Fn5(() => {
+    const st = uv3();
+    const base = texture4(monitor.texture, st).rgb;
+    const scan = sin2(st.y.mul(float6(scanCount * Math.PI * 2))).mul(0.5).add(0.5);
+    const scanMul = float6(1).sub(uScan.mul(scan));
+    const snow = fract2(sin2(dot4(st.mul(vec26(240, 140)).add(uTime.mul(19)), vec26(12.9898, 78.233))).mul(43758.5453));
+    const vig = clamp7(
+      smoothstep3(0, 0.08, st.x).mul(smoothstep3(0, 0.08, float6(1).sub(st.x))).mul(smoothstep3(0, 0.08, st.y)).mul(smoothstep3(0, 0.08, float6(1).sub(st.y))),
       0.35,
       1
     );
-    const col = base.mul(vec34(tint[0], tint[1], tint[2])).mul(scanMul).add(vec34(snow.sub(0.5).mul(uStatic))).mul(uBright).mul(vig);
-    return vec44(clamp5(col, 0, 3), float5(1));
+    const col = base.mul(vec35(tint[0], tint[1], tint[2])).mul(scanMul).add(vec35(snow.sub(0.5).mul(uStatic))).mul(uBright).mul(vig);
+    return vec45(clamp7(col, 0, 3), float6(1));
   })();
   return { material: mat, time: uTime, staticAmount: uStatic, brightness: uBright };
 }
 
 // src/render/InstancePool.ts
-import * as THREE7 from "three/webgpu";
+import * as THREE8 from "three/webgpu";
 var InstancePool = class {
   mesh;
   geometry;
   material;
-  baseCenter = new THREE7.Vector3();
+  baseCenter = new THREE8.Vector3();
   baseRadius;
   dynamic;
   capacity;
@@ -1511,13 +1882,13 @@ var InstancePool = class {
     this.visible = new Uint8Array(this.capacity);
     this.slotToHandle = new Uint32Array(this.capacity);
     this.handleToSlot = new Int32Array(this.capacity).fill(-1);
-    this.mesh = new THREE7.InstancedMesh(geometry, material, this.capacity);
+    this.mesh = new THREE8.InstancedMesh(geometry, material, this.capacity);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = opts.castShadow ?? true;
     this.mesh.receiveShadow = opts.receiveShadow ?? true;
     if (this.dynamic) {
-      this.mesh.instanceMatrix.setUsage(THREE7.DynamicDrawUsage);
+      this.mesh.instanceMatrix.setUsage(THREE8.DynamicDrawUsage);
     }
   }
   get size() {
@@ -1542,8 +1913,8 @@ var InstancePool = class {
     this.handleToSlot = h2s;
     const gpuArr = new Float32Array(nextCap * 16);
     gpuArr.set(this.mesh.instanceMatrix.array);
-    const nextAttr = new THREE7.InstancedBufferAttribute(gpuArr, 16);
-    if (this.dynamic) nextAttr.setUsage(THREE7.DynamicDrawUsage);
+    const nextAttr = new THREE8.InstancedBufferAttribute(gpuArr, 16);
+    if (this.dynamic) nextAttr.setUsage(THREE8.DynamicDrawUsage);
     this.mesh.instanceMatrix = nextAttr;
     this.capacity = nextCap;
     this.dirtyAll = true;
@@ -1725,12 +2096,12 @@ var InstancePool = class {
 };
 
 // src/render/Particles.ts
-import * as THREE8 from "three/webgpu";
-import { uv as uv3, length as length2, smoothstep as smoothstep4, float as float6, vec4 as vec45, uniform as uniform5, color as tslColor } from "three/tsl";
-var _m4 = new THREE8.Matrix4();
-var _pos = new THREE8.Vector3();
-var _quat = new THREE8.Quaternion();
-var _scale = new THREE8.Vector3();
+import * as THREE9 from "three/webgpu";
+import { uv as uv4, length as length2, smoothstep as smoothstep4, float as float7, vec4 as vec46, uniform as uniform6, color as tslColor } from "three/tsl";
+var _m4 = new THREE9.Matrix4();
+var _pos = new THREE9.Vector3();
+var _quat = new THREE9.Quaternion();
+var _scale = new THREE9.Vector3();
 var ParticlePool = class {
   mesh;
   /** Alias kept for ergonomics when adding to a scene (`scene.add(pool.points)`). */
@@ -1750,29 +2121,29 @@ var ParticlePool = class {
     this.pos = new Float32Array(opts.count * 3).fill(-999);
     this.vel = new Float32Array(opts.count * 3);
     this.life = new Float32Array(opts.count);
-    const geo = new THREE8.PlaneGeometry(1, 1);
-    const mat = new THREE8.SpriteNodeMaterial({
+    const geo = new THREE9.PlaneGeometry(1, 1);
+    const mat = new THREE9.SpriteNodeMaterial({
       transparent: true,
       depthWrite: false,
-      blending: THREE8.AdditiveBlending
+      blending: THREE9.AdditiveBlending
     });
-    const col = new THREE8.Color(opts.color);
+    const col = new THREE9.Color(opts.color);
     if (opts.glow && opts.glow !== 1) col.multiplyScalar(opts.glow);
-    const uColor = uniform5(col);
-    const uOpacity = uniform5(opts.opacity ?? 1);
+    const uColor = uniform6(col);
+    const uOpacity = uniform6(opts.opacity ?? 1);
     if (opts.map) {
       mat.map = opts.map;
       mat.colorNode = tslColor(col);
       mat.opacityNode = uOpacity;
     } else {
-      const dist = length2(uv3().sub(0.5));
-      const disc = float6(1).sub(smoothstep4(0.08, 0.5, dist));
-      mat.colorNode = vec45(uColor, disc.mul(uOpacity));
+      const dist = length2(uv4().sub(0.5));
+      const disc = float7(1).sub(smoothstep4(0.08, 0.5, dist));
+      mat.colorNode = vec46(uColor, disc.mul(uOpacity));
     }
-    this.mesh = new THREE8.InstancedMesh(geo, mat, opts.count);
+    this.mesh = new THREE9.InstancedMesh(geo, mat, opts.count);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
-    this.mesh.instanceMatrix.setUsage(THREE8.DynamicDrawUsage);
+    this.mesh.instanceMatrix.setUsage(THREE9.DynamicDrawUsage);
     this.points = this.mesh;
   }
   emit(x, y, z, n, spread, up, out, span) {
@@ -1801,7 +2172,7 @@ var ParticlePool = class {
     const pos = this.pos;
     const vel = this.vel;
     const life = this.life;
-    const floor = this.floorY;
+    const floor2 = this.floorY;
     const cap = this.count;
     for (let i = 0; i < cap; i++) {
       if (life[i] <= 0) continue;
@@ -1819,8 +2190,8 @@ var ParticlePool = class {
       pos[j] += vel[j] * dt;
       pos[j + 1] += vel[j + 1] * dt;
       pos[j + 2] += vel[j + 2] * dt;
-      if (pos[j + 1] < floor) {
-        pos[j + 1] = floor;
+      if (pos[j + 1] < floor2) {
+        pos[j + 1] = floor2;
         vel[j + 1] *= -0.3;
         vel[j] *= 0.5;
         vel[j + 2] *= 0.5;
@@ -1979,7 +2350,7 @@ var FirstPersonController = class {
 };
 
 // src/assets/AssetManager.ts
-import * as THREE9 from "three/webgpu";
+import * as THREE10 from "three/webgpu";
 
 // src/assets/payload.ts
 var MANIFEST_SELECTOR = 'script[type="application/wfe-manifest"]';
@@ -2893,12 +3264,12 @@ var AssetManager = class {
   async makeTexture(id, o) {
     const flipY = o.flipY !== false;
     const bitmap = await this.decodeImage(id, flipY);
-    const tex = new THREE9.Texture(bitmap);
+    const tex = new THREE10.Texture(bitmap);
     tex.name = id;
     tex.flipY = isBitmap(bitmap) ? false : flipY;
-    tex.colorSpace = o.srgb === false ? THREE9.NoColorSpace : THREE9.SRGBColorSpace;
+    tex.colorSpace = o.srgb === false ? THREE10.NoColorSpace : THREE10.SRGBColorSpace;
     tex.generateMipmaps = o.mipmaps !== false;
-    tex.minFilter = o.mipmaps === false ? THREE9.LinearFilter : THREE9.LinearMipmapLinearFilter;
+    tex.minFilter = o.mipmaps === false ? THREE10.LinearFilter : THREE10.LinearMipmapLinearFilter;
     tex.needsUpdate = true;
     const keepCPU = o.keepCPU ?? this.keepCPU;
     const rec = { id, opts: { ...o }, keepCPU, bitmap };
@@ -2935,7 +3306,7 @@ var AssetManager = class {
     };
   }
   applySampler(t, o) {
-    const wrap = o.repeat ? THREE9.RepeatWrapping : THREE9.ClampToEdgeWrapping;
+    const wrap = o.repeat ? THREE10.RepeatWrapping : THREE10.ClampToEdgeWrapping;
     const aniso = Math.max(1, o.aniso ?? 1);
     if (t.wrapS !== wrap || t.wrapT !== wrap || t.anisotropy !== aniso) {
       t.wrapS = t.wrapT = wrap;
@@ -3045,7 +3416,7 @@ function mulberry32(seed) {
 function fillImpulse(left, right, sampleRate, o) {
   const len = left.length;
   const rnd = mulberry32(o.seed ?? 1);
-  const width = o.width ?? 1;
+  const width2 = o.width ?? 1;
   const pre = Math.min(len, Math.max(0, Math.round((o.preDelay ?? 0) * sampleRate)));
   const tail = Math.max(1, len - pre);
   const damp2 = Math.min(0.99, Math.max(0, o.damping ?? 0));
@@ -3062,7 +3433,7 @@ function fillImpulse(left, right, sampleRate, o) {
     const a = rnd() * 2 - 1;
     const b = rnd() * 2 - 1;
     const nl = a;
-    const nr = a * (1 - width) + b * width;
+    const nr = a * (1 - width2) + b * width2;
     const k = damp2 * t;
     lpL += (nl - lpL) * (1 - k);
     lpR += (nr - lpR) * (1 - k);
@@ -3906,6 +4277,22 @@ var TouchPad = class {
       }
     }
   };
+  /** Recalibrate after rotation or a profile switch, without replacing
+   * pointer listeners or stealing an active right-hand drag. */
+  setStick(radius, deadzone = this.dead) {
+    if (!(Number.isFinite(radius) && radius > 0 && deadzone >= 0 && deadzone < 1)) return;
+    this.radius = radius;
+    this.dead = deadzone;
+    if (this.base && this.knob) {
+      const k = Math.round(radius * 0.8);
+      this.base.style.width = this.base.style.height = radius * 2 + "px";
+      this.base.style.margin = -radius + "px 0 0 " + -radius + "px";
+      this.knob.style.width = this.knob.style.height = k + "px";
+      this.knob.style.margin = -k / 2 + "px 0 0 " + -k / 2 + "px";
+    }
+    if (this.move) this.updateStick(this.move.x, this.move.y);
+    else this.paint();
+  }
   updateStick(x, y) {
     let vx = (x - this.cx) / this.radius;
     let vy = (y - this.cy) / this.radius;
@@ -4097,6 +4484,33 @@ var Input = class {
     out.dx += (this.ldx + this.arrowDx + this.padX) * this.sensitivity;
     out.dy += (this.ldy + this.arrowDy + this.padY) * this.sensitivity;
     if (this.invertY) out.dy = -out.dy;
+    this.ldx = this.ldy = 0;
+    this.arrowDx = this.arrowDy = this.padX = this.padY = 0;
+  }
+  /** Consume all look channels once in radians. This alternative to look()
+   * preserves native pointer deltas for physical dragging. Rates replace
+   * pixel sensitivity; gain is the user's dimensionless adjustment.
+   * If pan is supplied, write keyboard / stick angular travel there and
+   * leave only direct mouse and touch travel in out. */
+  lookRadians(out, rates, gain = 1, pointer, pan) {
+    if (pointer) {
+      pointer.x = this.ldx;
+      pointer.y = this.ldy;
+    }
+    out.dx = out.dy = 0;
+    this.touch?.look(out);
+    const scale = this.locked ? rates.mouse : rates.drag;
+    const pad = this.padLook > 0 ? rates.stick / this.padLook : 0;
+    const arrow = this.arrowLook > 0 ? 1 / this.arrowLook : 0;
+    const gainY = gain * (this.invertY ? -1 : 1);
+    const dx = (this.padX * pad + this.arrowDx * arrow * rates.horizontal) * gain;
+    const dy = (this.padY * pad + this.arrowDy * arrow * rates.vertical) * gainY;
+    out.dx = (out.dx * rates.touch + this.ldx * scale) * gain + (pan ? 0 : dx);
+    out.dy = (out.dy * rates.touch + this.ldy * scale) * gainY + (pan ? 0 : dy);
+    if (pan) {
+      pan.dx = dx;
+      pan.dy = dy;
+    }
     this.ldx = this.ldy = 0;
     this.arrowDx = this.arrowDy = this.padX = this.padY = 0;
   }
@@ -4371,248 +4785,6 @@ function remove(list, v) {
   if (i >= 0) list.splice(i, 1);
 }
 
-// src/ui/OverlayManager.ts
-var OverlayManager = class {
-  onPause;
-  onPointer;
-  onChange;
-  stack = [];
-  lastPaused = false;
-  lastPointer = true;
-  lastTop = null;
-  flushing = false;
-  dirty = false;
-  constructor(o = {}) {
-    this.onPause = o.onPause ?? null;
-    this.onPointer = o.onPointer ?? null;
-    this.onChange = o.onChange ?? null;
-  }
-  /** Open an overlay on top. Re-pushing an open id moves it to the top (onOpen not re-fired). */
-  push(id, o = {}) {
-    const i = this.index(id);
-    const entry = {
-      id,
-      pausesWorld: o.pausesWorld !== false,
-      releasesPointer: o.releasesPointer !== false,
-      opts: o
-    };
-    if (i >= 0) {
-      this.stack.splice(i, 1);
-      this.stack.push(entry);
-    } else {
-      this.stack.push(entry);
-      o.onOpen?.();
-    }
-    this.flush();
-  }
-  /** Close the top overlay, or a specific one. Returns the closed id. */
-  pop(id) {
-    const i = id === void 0 ? this.stack.length - 1 : this.index(id);
-    if (i < 0) return null;
-    const [e] = this.stack.splice(i, 1);
-    e.opts.onClose?.();
-    this.flush();
-    return e.id;
-  }
-  /** Top overlay id. */
-  get top() {
-    return this.stack.length ? this.stack[this.stack.length - 1].id : null;
-  }
-  get topEntry() {
-    return this.stack.length ? this.stack[this.stack.length - 1] : null;
-  }
-  get size() {
-    return this.stack.length;
-  }
-  get entries() {
-    return this.stack;
-  }
-  has(id) {
-    return this.index(id) >= 0;
-  }
-  /** Whether the world should be paused. */
-  get paused() {
-    for (const e of this.stack) if (e.pausesWorld) return true;
-    return false;
-  }
-  /** Whether pointer lock is appropriate (no open overlay releases it). */
-  get wantsPointer() {
-    for (const e of this.stack) if (e.releasesPointer) return false;
-    return true;
-  }
-  /** Back navigation (Esc, gamepad B, touch back). Returns true if an overlay consumed it. */
-  back() {
-    const e = this.topEntry;
-    if (!e) return false;
-    if (e.opts.onBack?.() === true) return true;
-    this.pop(e.id);
-    return true;
-  }
-  /** Close everything (top first). */
-  clear() {
-    while (this.stack.length) {
-      const e = this.stack.pop();
-      e.opts.onClose?.();
-    }
-    this.flush();
-  }
-  index(id) {
-    for (let i = this.stack.length - 1; i >= 0; i--) if (this.stack[i].id === id) return i;
-    return -1;
-  }
-  flush() {
-    if (this.flushing) {
-      this.dirty = true;
-      return;
-    }
-    this.flushing = true;
-    try {
-      do {
-        this.dirty = false;
-        const paused = this.paused;
-        const pointer = this.wantsPointer;
-        const top = this.top;
-        if (paused !== this.lastPaused) {
-          this.lastPaused = paused;
-          this.onPause?.(paused);
-        }
-        if (pointer !== this.lastPointer) {
-          this.lastPointer = pointer;
-          this.onPointer?.(pointer);
-        }
-        if (top !== this.lastTop) {
-          this.lastTop = top;
-          this.onChange?.(top, this.stack);
-        }
-      } while (this.dirty);
-    } finally {
-      this.flushing = false;
-    }
-  }
-};
-
-// src/ui/I18n.ts
-var I18n = class _I18n {
-  langs;
-  fallback;
-  dict;
-  _lang;
-  listeners = [];
-  misses = /* @__PURE__ */ new Set();
-  seen = /* @__PURE__ */ new Set();
-  extra = [];
-  track;
-  constructor(o) {
-    if (!o.langs.length) throw new Error("wfe: I18n needs at least one language");
-    this.langs = o.langs.slice();
-    this.fallback = o.fallback && o.langs.includes(o.fallback) ? o.fallback : o.langs[0];
-    this.dict = o.dict ?? {};
-    this.track = o.trackCorpus !== false;
-    let lang = o.lang && this.langs.includes(o.lang) ? o.lang : null;
-    if (!lang && o.detect !== false) lang = _I18n.detect(this.langs, o.aliases);
-    this._lang = lang ?? this.fallback;
-  }
-  /** Best supported language for the environment (`navigator.languages`), or null. */
-  static detect(langs, aliases = {}, prefs) {
-    const nav = globalThis.navigator;
-    const list = prefs ?? (nav?.languages?.length ? nav.languages : nav?.language ? [nav.language] : []);
-    const lower = langs.map((l) => l.toLowerCase());
-    for (const raw of list) {
-      const tag = raw.toLowerCase();
-      const alias = aliases[raw] ?? aliases[tag];
-      if (alias && langs.includes(alias)) return alias;
-      let i = lower.indexOf(tag);
-      if (i >= 0) return langs[i];
-      const primary = tag.split("-")[0];
-      i = lower.indexOf(primary);
-      if (i >= 0) return langs[i];
-      i = lower.findIndex((l) => l.split("-")[0] === primary);
-      if (i >= 0) return langs[i];
-    }
-    return null;
-  }
-  get lang() {
-    return this._lang;
-  }
-  set lang(v) {
-    if (!this.langs.includes(v) || v === this._lang) return;
-    this._lang = v;
-    for (const cb of this.listeners.slice()) cb(v);
-  }
-  /** Index of the current language in `langs` (handy for tables). */
-  get index() {
-    return this.langs.indexOf(this._lang);
-  }
-  /** Cycle to the next language. */
-  next() {
-    this.lang = this.langs[(this.index + 1) % this.langs.length];
-    return this._lang;
-  }
-  /** Subscribe to language changes. Returns an unsubscribe function. */
-  on(cb) {
-    this.listeners.push(cb);
-    return () => {
-      const i = this.listeners.indexOf(cb);
-      if (i >= 0) this.listeners.splice(i, 1);
-    };
-  }
-  /** Merge more dictionary entries (per-chapter loading). */
-  extend(dict) {
-    for (const lang of Object.keys(dict)) this.dict[lang] = { ...this.dict[lang] ?? {}, ...dict[lang] };
-  }
-  has(key, lang = this._lang) {
-    return this.dict[lang]?.[key] !== void 0;
-  }
-  /** Dictionary lookup with `{name}` interpolation. Falls back to `fallback`, then to the key itself. */
-  t(key, vars) {
-    let s = this.dict[this._lang]?.[key];
-    if (s === void 0) {
-      this.misses.add(`${this._lang}:${key}`);
-      s = this.dict[this.fallback]?.[key];
-      if (s === void 0) return key;
-    }
-    return vars ? interpolate(s, vars) : s;
-  }
-  /** Inline multi-language text, positional in `langs` order. Missing positions fall back to the first. */
-  pick(...byLang) {
-    if (this.track) {
-      for (const s2 of byLang) if (s2 && !this.seen.has(s2)) this.seen.add(s2);
-    }
-    const i = this.langs.indexOf(this._lang);
-    const s = byLang[i];
-    return s !== void 0 && s !== "" ? s : byLang[this.langs.indexOf(this.fallback)] ?? byLang[0] ?? "";
-  }
-  /** Keys defined in some language but missing in another (`lang:key`), plus runtime misses. Sorted. */
-  missing() {
-    const out = new Set(this.misses);
-    const all = /* @__PURE__ */ new Set();
-    for (const l of this.langs) for (const k of Object.keys(this.dict[l] ?? {})) all.add(k);
-    for (const l of this.langs) {
-      const table = this.dict[l] ?? {};
-      for (const k of all) if (table[k] === void 0) out.add(`${l}:${k}`);
-    }
-    return [...out].sort();
-  }
-  /** Register text that will be displayed but never passes through `t`/`pick` (story files, canvases). */
-  addCorpus(...text) {
-    for (const t of text) if (t) this.extra.push(t);
-  }
-  /** Every distinct character the game can display, sorted by code point. */
-  corpus() {
-    const chars = /* @__PURE__ */ new Set();
-    const add2 = (s) => {
-      for (const ch of s) chars.add(ch);
-    };
-    for (const l of Object.keys(this.dict)) for (const v of Object.values(this.dict[l])) add2(v);
-    for (const s of this.seen) add2(s);
-    for (const s of this.extra) add2(s);
-    return [...chars].sort((a, b) => a.codePointAt(0) - b.codePointAt(0)).join("");
-  }
-};
-function interpolate(s, vars) {
-  return s.replace(/\{(\w+)\}/g, (m, k) => vars[k] !== void 0 ? String(vars[k]) : m);
-}
-
 // src/save/SaveStore.ts
 var MemoryStorage = class {
   m = /* @__PURE__ */ new Map();
@@ -4775,54 +4947,23 @@ var SaveStore = class {
 function isEnvelope(p) {
   return !!p && typeof p === "object" && !Array.isArray(p) && typeof p.v === "number" && "d" in p && Object.keys(p).every((k) => k === "v" || k === "t" || k === "d");
 }
-
-// src/ui/PerformanceMeter.ts
-function performanceSetting(value = false) {
-  return {
-    id: "setting:showPerformance",
-    type: "toggle",
-    label: "\u6027\u80FD\u4FE1\u606F",
-    detail: "\u663E\u793A\u5B9E\u65F6\u5E27\u7387\uFF08FPS\uFF09\u3001\u5E73\u5747\u5E27\u65F6\u95F4\uFF08\u6BEB\u79D2\uFF09\u548C\u6E32\u67D3\u5206\u8FA8\u7387\u3002",
-    labels: ["\u5173\u95ED", "\u5F00\u542F"],
-    value
-  };
-}
-var PerformanceMeter = class {
-  start = -1;
-  frames = 0;
-  text = "";
-  reset() {
-    this.start = -1;
-    this.frames = 0;
-    this.text = "";
-  }
-  sample(width, height, now4 = performance.now()) {
-    if (this.start < 0) {
-      this.start = now4;
-      this.text = "\u2014 FPS   \u2014 ms   " + width + "\xD7" + height;
-    } else {
-      this.frames++;
-      const elapsed = now4 - this.start;
-      if (elapsed >= 400) {
-        const ms = elapsed / this.frames;
-        this.text = (1e3 / ms).toFixed(0) + " FPS   " + ms.toFixed(2) + " ms   " + width + "\xD7" + height;
-        this.start = now4;
-        this.frames = 0;
-      }
-    }
-    return this.text;
-  }
-};
 export {
   AssetManager,
   Atmosphere,
   AudioEngine,
+  AutoExposure,
+  BODY_CAMERA,
   BakeCache,
   BakeHost,
+  BodyCamera,
+  CameraPose,
   CameraRig,
+  CameraTransition,
+  CanvasSurface,
   CarryController,
   ContextGuard,
   DEFAULT_TIERS,
+  DetentedDial,
   DynamicResolution,
   Engine,
   EntityBus,
@@ -4831,6 +4972,8 @@ export {
   FastBloomNode,
   FirstPersonController,
   FlashlightRig,
+  GripInput,
+  GripMemory,
   HALF_PI,
   I18n,
   Input,
@@ -4838,8 +4981,10 @@ export {
   InteractionSystem,
   Inventory,
   LIGHTSTYLE_PRESETS,
+  LeverStroke,
   LightRig,
   LightStyle,
+  LinearTravel,
   LiveMonitor,
   Loop,
   MASK_ALL,
@@ -4858,6 +5003,7 @@ export {
   PlanarReflection,
   PoseHistory,
   PrefabKit,
+  RailStroke,
   RenderPipeline2 as RenderPipeline,
   SFX_INFO,
   SFX_PRESETS,
@@ -4869,19 +5015,24 @@ export {
   SpatialWorld,
   Spring,
   Stats,
+  SystemUI,
   TAU,
   TileNoise,
   TouchPad,
+  ViewLightMount,
   ViewModel,
   VoiceQueue,
   acesFilm,
   applyEase,
   applyWfeSignature,
   applyWorldUVs,
+  bodyCameraInput,
   buildDefaultGradeNode,
   catmullRom,
   clamp,
+  clearTextCache,
   collectTransfers,
+  containsPoint,
   createBrushGeometry,
   createDoor,
   createFlashlightCookie,
@@ -4891,25 +5042,36 @@ export {
   createMaterialLibrary,
   createMonitorMaterial,
   createProp,
+  createReflectorCookie,
   createRng,
   createSkyDome,
   createSwitch,
+  createUITheme,
   createWeatheringUniforms,
   cylinderGeometry,
   damp,
   decodeBase64Sliced,
+  drawBox,
+  drawText,
+  drawUIGlyph,
   ease,
   fastBloom,
   fillImpulse,
   filmGrain,
+  fitText,
   footstepPresetFor,
   generateMaterialPixels,
   generateSfxSamples,
+  gripReach,
   guessMime,
   hash12,
+  insetRect,
+  intersectRects,
   lightStyleLetter,
   linearToSrgb,
   materialInfo,
+  measureLuminance,
+  measureTextBlock,
   meterUVs,
   mix,
   mulberry32,
@@ -4919,11 +5081,13 @@ export {
   pickDefaultTier,
   planarReflectionNode,
   probeCaps,
+  projectTrack,
   resolveLightStyle,
   sampleLightStyle,
   scratch,
   triangularDither,
   vignette,
   wfeOpticalGrade,
-  wrapAngle
+  wrapAngle,
+  wrapText
 };

@@ -28,4 +28,4 @@ stroke.finish(cancel)         // 松手或取消
 | 斜侧抽屉向右拖 150 px，保持 0.2 秒 | 0% | 82.5% |
 | 闸柄上提命中区高度 25% | 闸柄未跟随，误通电 | 行程 40.3%，松开回弹 |
 
-**验证入口**　在 [引擎目录](../vendor/web-fps-engine/) 执行 `npm ci`、`npm run typecheck`、`npm test`。物理交互单测覆盖投影、24 至 240 Hz、碰撞与重抓。另可执行 `node --test test/physical-interaction.browser.mjs` 检查键鼠、锁定鼠标、Canvas 双触控与取消。成品的器械命中、释放和触屏记录见 [模板报告](../reports/verification.json)。
+**验证入口**　在 [引擎目录](../../../../) 执行 `npm ci`、`npm run typecheck`、`npm test`。物理交互单测覆盖投影、24 至 240 Hz、碰撞与重抓。另可执行 `node --test test/physical-interaction.browser.mjs` 检查键鼠、锁定鼠标、Canvas 双触控与取消。成品的器械命中、释放和触屏记录见 [模板报告](../reports/verification.json)。

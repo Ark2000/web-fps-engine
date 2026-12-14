@@ -58,6 +58,17 @@ interface ActionState {
 
 const TEXT_INPUT = /^(INPUT|TEXTAREA|SELECT)$/
 
+/** Radians per CSS pixel for pointers, radians per second at full
+ * deflection for continuous sources. TouchPad.lookScale defaults to 1. */
+export interface LookRates {
+  mouse: number
+  drag: number
+  touch: number
+  horizontal: number
+  vertical: number
+  stick: number
+}
+
 export class Input {
   readonly target: HTMLElement
   readonly touch: TouchPad | null
@@ -204,6 +215,35 @@ export class Input {
     out.dx += (this.ldx + this.arrowDx + this.padX) * this.sensitivity
     out.dy += (this.ldy + this.arrowDy + this.padY) * this.sensitivity
     if (this.invertY) out.dy = -out.dy
+    this.ldx = this.ldy = 0
+    this.arrowDx = this.arrowDy = this.padX = this.padY = 0
+  }
+
+  /** Consume all look channels once in radians. This alternative to look()
+   * preserves native pointer deltas for physical dragging. Rates replace
+   * pixel sensitivity; gain is the user's dimensionless adjustment.
+   * If pan is supplied, write keyboard / stick angular travel there and
+   * leave only direct mouse and touch travel in out. */
+  lookRadians(out: { dx: number; dy: number }, rates: LookRates, gain = 1,
+    pointer?: { x: number; y: number }, pan?: { dx: number; dy: number }): void {
+    if (pointer) {
+      pointer.x = this.ldx
+      pointer.y = this.ldy
+    }
+    out.dx = out.dy = 0
+    this.touch?.look(out)
+    const scale = this.locked ? rates.mouse : rates.drag
+    const pad = this.padLook > 0 ? rates.stick / this.padLook : 0
+    const arrow = this.arrowLook > 0 ? 1 / this.arrowLook : 0
+    const gainY = gain * (this.invertY ? -1 : 1)
+    const dx = (this.padX * pad + this.arrowDx * arrow * rates.horizontal) * gain
+    const dy = (this.padY * pad + this.arrowDy * arrow * rates.vertical) * gainY
+    out.dx = (out.dx * rates.touch + this.ldx * scale) * gain + (pan ? 0 : dx)
+    out.dy = (out.dy * rates.touch + this.ldy * scale) * gainY + (pan ? 0 : dy)
+    if (pan) {
+      pan.dx = dx
+      pan.dy = dy
+    }
     this.ldx = this.ldy = 0
     this.arrowDx = this.arrowDy = this.padX = this.padY = 0
   }

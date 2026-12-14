@@ -61,7 +61,6 @@ try {
     'vendor/web-fps-engine/example/system-ui/build.mjs',
     'docs/RELEASE.md',
     'docs/CAMERA.md',
-    'docs/WFE-BodyCamera.patch',
     'docs/FRAMEWORK.md',
     'docs/VERIFICATION.md',
     'docs/WALKTHROUGH.md',

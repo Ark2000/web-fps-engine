@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "three": "0.187.0",
-    "web-fps-engine": "file:vendor/web-fps-engine"
+    "web-fps-engine": "file:../../.."
   },
   "devDependencies": {
     "esbuild": "0.28.2",

@@ -4,6 +4,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
+import { engineDir, singleThree } from './distribution.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 process.chdir(root)
 await fs.mkdir('build', { recursive: true })
@@ -45,6 +46,7 @@ const result = await build({
   legalComments: 'inline',
   define: { __QA__: String(qa) },
   plugins: [
+    singleThree,
     {
       name: 'legacy-android-wgsl',
       setup(ctx) {
@@ -80,7 +82,7 @@ const css = await fs.readFile('src/style.css', 'utf8')
 const notices = (
   await Promise.all(
     [
-      ['web-fps-engine', 'vendor/web-fps-engine/LICENSE'],
+      ['web-fps-engine', engineDir() + '/LICENSE'],
       ['three.js', 'node_modules/three/LICENSE'],
     ].map(async ([name, path]) => name + '\n' + (await fs.readFile(path, 'utf8')).trim()),
   )

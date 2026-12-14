@@ -171,7 +171,12 @@ export class SpatialWorld {
           bucket = []
           this.grid.set(k, bucket)
         }
-        bucket.push(col.id)
+        // Stable insertion order also after an animated collider re-enters
+        // an occupied cell. The normal append path is constant-time.
+        let index = bucket.length
+        while (index > 0 && bucket[index - 1] > col.id) index--
+        if (index === bucket.length) bucket.push(col.id)
+        else bucket.splice(index, 0, col.id)
       }
     }
   }
@@ -185,19 +190,21 @@ export class SpatialWorld {
   updateAABB(id: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
     const c = this.colliders[id]
     if (!c) return
-    const cellsChanged =
-      Math.floor(minX * this.invCell) !== Math.floor(c.minX * this.invCell) ||
-      Math.floor(maxX * this.invCell) !== Math.floor(c.maxX * this.invCell) ||
-      Math.floor(minZ * this.invCell) !== Math.floor(c.minZ * this.invCell) ||
-      Math.floor(maxZ * this.invCell) !== Math.floor(c.maxZ * this.invCell)
-    if (cellsChanged) {
-      for (let cx = Math.floor(c.minX * this.invCell); cx <= Math.floor(c.maxX * this.invCell); cx++) {
-        for (let cz = Math.floor(c.minZ * this.invCell); cz <= Math.floor(c.maxZ * this.invCell); cz++) {
-          const key = this.cellKey(cx, cz)
+    if (c.minX === minX && c.maxX === maxX && c.minZ === minZ && c.maxZ === maxZ) return
+    if (!(minX <= maxX && minZ <= maxZ && Number.isFinite(maxX - minX) && Number.isFinite(maxZ - minZ))) return
+    const k = this.invCell
+    const x0 = Math.floor(c.minX * k), x1 = Math.floor(c.maxX * k)
+    const z0 = Math.floor(c.minZ * k), z1 = Math.floor(c.maxZ * k)
+    const moved = x0 !== Math.floor(minX * k) || x1 !== Math.floor(maxX * k)
+      || z0 !== Math.floor(minZ * k) || z1 !== Math.floor(maxZ * k)
+    if (moved) {
+      for (let x = x0; x <= x1; x++) {
+        for (let z = z0; z <= z1; z++) {
+          const key = this.cellKey(x, z)
           const bucket = this.grid.get(key)
           if (!bucket) continue
-          const index = bucket.indexOf(id)
-          if (index >= 0) bucket.splice(index, 1)
+          const i = bucket.indexOf(id)
+          if (i >= 0) bucket.splice(i, 1)
           if (bucket.length === 0) this.grid.delete(key)
         }
       }
@@ -210,7 +217,7 @@ export class SpatialWorld {
     c.z = (minZ + maxZ) * 0.5
     c.hw = (maxX - minX) * 0.5
     c.hd = (maxZ - minZ) * 0.5
-    if (cellsChanged) this.insertIntoGrid(c)
+    if (moved) this.insertIntoGrid(c)
   }
 
   /**

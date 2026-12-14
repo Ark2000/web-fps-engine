@@ -1,8 +1,8 @@
 # Echo Lab 07
 
 The browser and Windows editions share the game in [template/src](template/src).
-The template pins its extended engine under [template/vendor/web-fps-engine](template/vendor/web-fps-engine)
-so its camera, hand interactions, UI and lighting build together.
+The template builds against the engine at the [repository root](../..).
+Packaged templates carry a copy of it under `vendor/web-fps-engine`.
 
 Run these commands from this directory with Node.js 26 and npm.
 

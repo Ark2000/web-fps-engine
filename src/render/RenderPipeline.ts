@@ -1,12 +1,14 @@
 import * as THREE from 'three/webgpu'
 import { pass, uniform, screenUV, vec2, vec3, vec4, float, clamp } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
-import { fastBloom } from './FastBloomNode'
+import { FastBloomNode, fastBloom } from './FastBloomNode'
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js'
 import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js'
 import type { Engine, System } from '../core/Engine'
 import type { QualityTier } from '../core/Quality'
 import { DynamicResolution, type DynamicResolutionOptions } from './DynamicResolution'
+import { AutoExposure, type AutoExposureOptions } from './AutoExposure'
+import { ExposureMeter } from './ExposureMeter'
 import { buildDefaultGradeNode } from './chunks/tsl'
 
 export interface BloomConfig {
@@ -14,6 +16,8 @@ export interface BloomConfig {
   radius?: number
   threshold?: number
   smoothWidth?: number
+  /** Evaluate the highlight threshold after exposure, keeping the bloom signal scene-linear. */
+  exposureAware?: boolean
   /**
    * `'fast'` (default): quarter-res Dual-Kawase TSL bloom (3..6 passes matching `tier.bloomLevels`).
    * `'cinema'`: Three.js 5-mip separable Gaussian bloom (12 passes).
@@ -61,7 +65,7 @@ export interface GradeContext {
   bloomStrength: any
   /** AO strength uniform (`uniform(float)`). */
   aoStrength: any
-  /** Exposure uniform (`uniform(float)`). */
+  /** Effective exposure uniform (manual gain × adaptation). Apply once before tone mapping. */
   exposure: any
   /** Vignette strength uniform (`uniform(float)`). */
   vignetteStrength: any
@@ -71,6 +75,9 @@ export interface GradeContext {
   warmth: any
   /** Source color grade micro-contrast uniform (`uniform(float)`). */
   contrast: any
+  /** Sample the same perspective ray across colour, depth, bloom and AO.
+   * For optical distortion, use this before the display-space grade. */
+  sampleAt: (uv: any) => { color: any; depth: any; viewDistance: any; bloom: any; ao: any }
   /** Direct access to the underlying TSL scene pass node. */
   scenePass: any
 }
@@ -88,7 +95,10 @@ export interface RenderPipelineOptions {
   bloom?: BloomConfig | false
   ao?: AOConfig | false
   dynamicResolution?: DynamicResolutionOptions | false
+  /** Manual linear gain. The public exposure uniform retains this value during adaptation. */
   exposure?: number
+  /** Disabled by default. true uses the built-in meter settings. */
+  autoExposure?: boolean | AutoExposureOptions
   vignette?: number
   grain?: number
   warmth?: number
@@ -107,6 +117,7 @@ export class RenderPipeline implements System {
   readonly camera: THREE.PerspectiveCamera
   readonly pipeline: THREE.RenderPipeline
   readonly dynRes: DynamicResolution | null
+  readonly autoExposure: AutoExposure
 
   readonly uniforms: {
     pixel: { value: THREE.Vector2 }
@@ -125,6 +136,10 @@ export class RenderPipeline implements System {
   private readonly gradeBuilder: GradeNodeBuilder
   private readonly bloomCfg: BloomConfig | false
   private readonly aoCfg: AOConfig | false
+  private readonly gradeExposure = uniform(1)
+  private readonly exposureAwareBloom: boolean
+  private meter: ExposureMeter | null = null
+  private lastElapsed?: number
   private scenePass: any
   private bloomNode: any = null
   private aoNode: any = null
@@ -140,6 +155,10 @@ export class RenderPipeline implements System {
     this.camera = opts.camera
     this.bloomCfg = opts.bloom === undefined ? {} : opts.bloom
     this.aoCfg = opts.ao === undefined ? {} : opts.ao
+    this.autoExposure = new AutoExposure(opts.autoExposure ?? false)
+    this.exposureAwareBloom = this.bloomCfg !== false &&
+      (this.bloomCfg.exposureAware ?? this.autoExposure.enabled)
+    this.gradeExposure.value = opts.exposure ?? 1
     this.gradeBuilder = opts.gradeNode ?? ((ctx) => buildDefaultGradeNode(ctx))
     this.dynRes =
       opts.dynamicResolution === false ? null : new DynamicResolution(opts.dynamicResolution)
@@ -175,6 +194,10 @@ export class RenderPipeline implements System {
     return this.width
   }
 
+  get effectiveExposure(): number {
+    return this.uniforms.exposure.value * this.autoExposure.multiplier
+  }
+
   get renderHeight(): number {
     return this.height
   }
@@ -186,6 +209,7 @@ export class RenderPipeline implements System {
 
   /** Rebuild the TSL post-processing node graph for a given quality tier. */
   rebuildGraph(tier: QualityTier): void {
+    this.releaseGraph()
     this.scenePass = pass(this.scene, this.camera)
     const sceneColor = this.scenePass.getTextureNode('output')
     const sceneDepth = this.scenePass.getTextureNode('depth')
@@ -213,6 +237,7 @@ export class RenderPipeline implements System {
           smoothWidth: cfg.smoothWidth ?? 0.15,
           levels: cfg.levels ?? tier.bloomLevels,
           resolutionScale: cfg.resolutionScale ?? 0.25,
+          prefilter: this.exposureAwareBloom,
         })
       }
       this.uniforms.bloomStrength.value = strength
@@ -242,6 +267,8 @@ export class RenderPipeline implements System {
       this.uniforms.aoStrength.value = 0
     }
 
+    const bloomTexture = this.bloomNode?.getTextureNode()
+    const aoTexture = this.aoNode?.getTextureNode()
     const ctx: GradeContext = {
       color: sceneColor,
       depth: sceneDepth,
@@ -256,11 +283,23 @@ export class RenderPipeline implements System {
       far: this.uniforms.far,
       bloomStrength: this.uniforms.bloomStrength,
       aoStrength: this.uniforms.aoStrength,
-      exposure: this.uniforms.exposure,
+      exposure: this.gradeExposure,
       vignetteStrength: this.uniforms.vignetteStrength,
       grainStrength: this.uniforms.grainStrength,
       warmth: this.uniforms.warmth,
       contrast: this.uniforms.contrast,
+      sampleAt: (uv: any) => {
+        const depth = sceneDepth.sample(uv).r
+        const near = this.uniforms.near as any
+        const far = this.uniforms.far as any
+        return {
+          color: sceneColor.sample(uv),
+          depth,
+          viewDistance: near.mul(far).div(far.sub(depth.mul(far.sub(near)))),
+          bloom: bloomTexture ? bloomTexture.sample(uv) : bloomOut,
+          ao: aoTexture ? clamp(aoTexture.sample(uv).r, 0.0, 1.0) : aoOut,
+        }
+      },
       scenePass: this.scenePass,
     }
 
@@ -298,17 +337,51 @@ export class RenderPipeline implements System {
     this.uniforms.far.value = this.camera.far
   }
 
-  render(dt: number, elapsed = 0): void {
+  render(dt: number, elapsed?: number): void {
     if (this.dynRes?.update(dt, this.engine.stats)) {
       this.resize(this.cssWidth, this.cssHeight)
     }
-    this.uniforms.time.value = elapsed
+    this.uniforms.time.value = elapsed ?? 0
     this.uniforms.near.value = this.camera.near
     this.uniforms.far.value = this.camera.far
+    // Multiple views of the same simulation frame must share the same exposure.
+    const advance = elapsed === undefined || elapsed !== this.lastElapsed
+    if (elapsed !== undefined && this.lastElapsed !== undefined &&
+      (elapsed < this.lastElapsed || elapsed - this.lastElapsed > 0.35)) this.autoExposure.invalidate()
+    this.lastElapsed = elapsed
+    if (advance && !this.engine.isPaused) this.autoExposure.update(dt)
+    this.gradeExposure.value = this.effectiveExposure
+    if (this.bloomNode && this.bloomCfg) {
+      const gain = Math.max(1e-4, this.gradeExposure.value)
+      if (this.bloomNode instanceof FastBloomNode) {
+        this.bloomNode.enabled = this.uniforms.bloomStrength.value !== 0
+        if (this.exposureAwareBloom) this.bloomNode.exposure.value = gain
+      } else if (this.exposureAwareBloom) {
+        this.bloomNode.threshold.value = (this.bloomCfg.threshold ?? 0.9) / gain
+        this.bloomNode.smoothWidth.value = (this.bloomCfg.smoothWidth ?? 0.15) / gain
+      }
+    }
     this.pipeline.render()
+    if (advance && !this.engine.isPaused && this.autoExposure.needsSample) {
+      void this.autoExposure.capture(() => {
+        const { foregroundDistance, centerWeight } = this.autoExposure.options
+        this.meter ??= new ExposureMeter(this.scenePass.renderTarget, foregroundDistance, centerWeight)
+        return this.meter.read(this.engine.renderer, this.camera)
+      })
+    }
+  }
+
+  private releaseGraph(): void {
+    this.autoExposure.invalidate()
+    this.meter?.dispose()
+    this.meter = null
+    this.bloomNode?.dispose()
+    this.aoNode?.dispose()
+    this.scenePass?.dispose()
   }
 
   dispose(): void {
+    this.releaseGraph()
     this.pipeline.dispose()
   }
 }

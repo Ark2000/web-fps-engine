@@ -23,6 +23,7 @@ await build({
     'lighting/index': 'src/lighting/index.ts',
     'motion/index': 'src/motion/index.ts',
     'items/index': 'src/items/index.ts',
+    'ui/index': 'src/ui/index.ts',
     'library/index': 'src/library/index.ts',
     'plugins/physics/PhysicsWorld': 'src/plugins/physics/PhysicsWorld.ts',
     'plugins/ai/index': 'src/plugins/ai/index.ts',

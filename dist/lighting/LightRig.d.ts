@@ -7,6 +7,7 @@
  * steady state — the renderer keeps one compiled lighting program instead of recompiling when lights swap.
  */
 import * as THREE from 'three/webgpu';
+import { type ReflectorOptions } from './Reflector';
 import type { Vec3Like } from '../world/SpatialWorld';
 import { LightStyle, type LightStylePreset } from './LightStyle';
 type Dynamic = THREE.PointLight | THREE.SpotLight;
@@ -98,8 +99,20 @@ export interface FlashlightOptions {
     penumbra?: number;
     decay?: number;
     castShadow?: boolean;
+    /** Near plane shared by the cookie and shadow projection, in world units.
+     * Must be finite, positive and below the projected range. Defaults to 0.1
+     * with shadows, otherwise keeps Three's native cookie-only projection. */
+    shadowNear?: number;
+    /** Signed, finite depth bias. Default -0.0005 with shadows, otherwise 0. */
+    shadowBias?: number;
+    /** Finite non-negative offset along the surface normal, in world units. Default 0. */
+    shadowNormalBias?: number;
     /** Generate and assign a soft procedural cookie (`SpotLight.map`; shadows required on WebGL2). */
     cookie?: boolean;
+    /** Optional finite-throw reflector. Replaces the legacy cookie, defaults decay to 0. */
+    reflector?: ReflectorOptions;
+    /** Optional angular lag limit in radians, in [0, pi]. Applied before sway. */
+    maxLagAngle?: number;
     /** Aim lag stiffness (1/s, default 14; lower = lazier). */
     lag?: number;
     /** Hand sway amount (default 1). */
@@ -133,6 +146,7 @@ export declare class FlashlightRig {
     private _on;
     private power;
     private readonly offset;
+    private readonly maxLagAngle?;
     private readonly aim;
     private readonly flicker;
     private initialized;
@@ -140,12 +154,17 @@ export declare class FlashlightRig {
     get on(): boolean;
     setOn(on: boolean): void;
     toggle(): boolean;
+    /** Cut any aim lag across a camera cut, teleport or replay boundary. */
+    resetAim(): void;
     /** Add the flashlight's world-space group to a scene. */
     addTo(scene: THREE.Object3D): this;
     /**
      * @param moving 0..1 locomotion amount (scales hand sway).
+     * @param emitter Optional world-space origin on the animated light model.
+     * @param convergence Aim at the centre ray this many metres from the eye,
+     *   before adding reactive aim lag and sway. Zero keeps a parallel beam.
      */
-    update(dt: number, elapsed: number, moving?: number): void;
+    update(dt: number, elapsed: number, moving?: number, emitter?: Vec3Like, convergence?: number): void;
     dispose(): void;
 }
 export {};

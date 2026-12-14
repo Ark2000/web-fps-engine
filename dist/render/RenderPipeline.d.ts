@@ -2,11 +2,14 @@ import * as THREE from 'three/webgpu';
 import type { Engine, System } from '../core/Engine';
 import type { QualityTier } from '../core/Quality';
 import { DynamicResolution, type DynamicResolutionOptions } from './DynamicResolution';
+import { AutoExposure, type AutoExposureOptions } from './AutoExposure';
 export interface BloomConfig {
     strength?: number;
     radius?: number;
     threshold?: number;
     smoothWidth?: number;
+    /** Evaluate the highlight threshold after exposure, keeping the bloom signal scene-linear. */
+    exposureAware?: boolean;
     /**
      * `'fast'` (default): quarter-res Dual-Kawase TSL bloom (3..6 passes matching `tier.bloomLevels`).
      * `'cinema'`: Three.js 5-mip separable Gaussian bloom (12 passes).
@@ -52,7 +55,7 @@ export interface GradeContext {
     bloomStrength: any;
     /** AO strength uniform (`uniform(float)`). */
     aoStrength: any;
-    /** Exposure uniform (`uniform(float)`). */
+    /** Effective exposure uniform (manual gain × adaptation). Apply once before tone mapping. */
     exposure: any;
     /** Vignette strength uniform (`uniform(float)`). */
     vignetteStrength: any;
@@ -62,6 +65,15 @@ export interface GradeContext {
     warmth: any;
     /** Source color grade micro-contrast uniform (`uniform(float)`). */
     contrast: any;
+    /** Sample the same perspective ray across colour, depth, bloom and AO.
+     * For optical distortion, use this before the display-space grade. */
+    sampleAt: (uv: any) => {
+        color: any;
+        depth: any;
+        viewDistance: any;
+        bloom: any;
+        ao: any;
+    };
     /** Direct access to the underlying TSL scene pass node. */
     scenePass: any;
 }
@@ -77,7 +89,10 @@ export interface RenderPipelineOptions {
     bloom?: BloomConfig | false;
     ao?: AOConfig | false;
     dynamicResolution?: DynamicResolutionOptions | false;
+    /** Manual linear gain. The public exposure uniform retains this value during adaptation. */
     exposure?: number;
+    /** Disabled by default. true uses the built-in meter settings. */
+    autoExposure?: boolean | AutoExposureOptions;
     vignette?: number;
     grain?: number;
     warmth?: number;
@@ -95,6 +110,7 @@ export declare class RenderPipeline implements System {
     readonly camera: THREE.PerspectiveCamera;
     readonly pipeline: THREE.RenderPipeline;
     readonly dynRes: DynamicResolution | null;
+    readonly autoExposure: AutoExposure;
     readonly uniforms: {
         pixel: {
             value: THREE.Vector2;
@@ -133,6 +149,10 @@ export declare class RenderPipeline implements System {
     private readonly gradeBuilder;
     private readonly bloomCfg;
     private readonly aoCfg;
+    private readonly gradeExposure;
+    private readonly exposureAwareBloom;
+    private meter;
+    private lastElapsed?;
     private scenePass;
     private bloomNode;
     private aoNode;
@@ -143,6 +163,7 @@ export declare class RenderPipeline implements System {
     private userScale;
     constructor(engine: Engine, opts: RenderPipelineOptions);
     get renderWidth(): number;
+    get effectiveExposure(): number;
     get renderHeight(): number;
     setUserScale(scale: number): void;
     /** Rebuild the TSL post-processing node graph for a given quality tier. */
@@ -150,5 +171,6 @@ export declare class RenderPipeline implements System {
     onTier(tier: QualityTier): void;
     resize(cssWidth: number, cssHeight: number): void;
     render(dt: number, elapsed?: number): void;
+    private releaseGraph;
     dispose(): void;
 }

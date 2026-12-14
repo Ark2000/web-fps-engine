@@ -23,3 +23,28 @@ export {
   type InteractionSystemOptions,
   type DenyReason,
 } from './InteractionSystem'
+export {
+  LinearTravel,
+  RailStroke,
+  projectTrack,
+  gripReach,
+  GripMemory,
+  LeverStroke,
+  DetentedDial,
+  type LinearTravelOptions,
+  type TravelFeedback,
+  type RailStrokeOptions,
+  type TrackDirection,
+  type GripSource,
+  type GripRelease,
+  type GripPose,
+  type GripMemoryOptions,
+  type LeverStrokeOptions,
+  type DetentedDialOptions,
+} from './PhysicalInteraction'
+export {
+  GripInput,
+  type GripInputOptions,
+  type GripHandler,
+  type GripPhase,
+} from './GripInput'
