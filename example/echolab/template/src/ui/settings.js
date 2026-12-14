@@ -121,7 +121,7 @@ export function settings(ui) {
       toggle('hints', '操作提示', '显示当前目标、握持方向和可互动的物件。'),
     ],
   }
-  const renderer = g.o.native ? 'D3D12' : g.o.engine.backend === 'webgpu' ? 'WebGPU' : 'WebGL 2'
+  const renderer = g.o.native ? g.o.engine.backend.toUpperCase() : g.o.engine.backend === 'webgpu' ? 'WebGPU' : 'WebGL 2'
   const { renderWidth, renderHeight } = g.o.pipeline
   return {
     kind: 'settings',

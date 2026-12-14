@@ -28,12 +28,12 @@ export async function createLab(platform) {
     resize(w,h) { this.renderWidth=w; this.renderHeight=h; camera.aspect=w/h; camera.updateProjectionMatrix() },
   }
   const engine = {
-    canvas:platform.scene,backend:'d3d12',
+    canvas:platform.scene,backend:platform.backend||'d3d12',
     renderer:{native:true},
     add(system){ this.system=system },
   }
   const o = { scene,camera,fx,quality:'high',engine,pipeline,
-    native:platform,
+    native:platform,mobile:platform.backend==='vulkan',
     settings(s) { platform.stats=s.showPerformance; exposure.setEnabled(s.autoExposure); exposure.setReducedFlash(s.reducedFlash) },
   }
   const g=new Game(o)
@@ -53,7 +53,7 @@ export async function createLab(platform) {
   // Relative mode is synchronous in SDL. Keep the shared input's event
   // state machine while allowing a fast return from local inventory.
   g.input.lock=async()=>{
-    if(!platform.doc.hidden)platform.setLock(true)
+    if(!o.mobile&&!platform.doc.hidden)platform.setLock(true)
     return g.input.locked
   }
   g.place(g.s.pose)

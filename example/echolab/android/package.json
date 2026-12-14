@@ -1,0 +1,12 @@
+{
+  "name": "echolab-android",
+  "version": "2.0.0",
+  "scripts": {
+    "test": "node --test test.cjs",
+    "build": "node build.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "web-audio-engine": "0.13.4"
+  }
+}

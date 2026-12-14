@@ -285,7 +285,7 @@ export function cameraLayer(ui, q) {
     )
   }
   const stick = g.input.touch?.stick
-  if (!g.top && ui.stick && stick?.active) {
+  if (!g.o.native?.gpuStick && !g.top && ui.stick && stick?.active) {
     const { x, y } = ui.stick,
       radius = g.input.rates.radius
     circle(c, x, y, radius, '#02060433', '#f9f2e568')

@@ -19,7 +19,7 @@ export const stages=[
   {id:'passage',pose:[.32,-7.8,2.86,-.08],sweep:221,tilt:74,strafe:true,mode:'torch',open:true,actor:true},
 ]
 export const inputs=['../template/src/gpu-shared.mjs','lab.bundle.mjs','world.wgsl','post.wgsl','mirror.mjs','gpu.mjs','lights.mjs','post.mjs','resources.mjs','renderer.mjs',
-    'run.mjs','benchmark.mjs','metrics.mjs','platform.mjs','packets.mjs','occlusion.mjs','window.mjs','exercise.mjs','slices.mjs','split.mjs','lightmap.mjs','hud.mjs','pad.mjs','capture.mjs','timer.mjs','save-dialog.mjs','package.json']
+    'run.mjs','benchmark.mjs','metrics.mjs','platform.mjs','events.mjs','packets.mjs','occlusion.mjs','window.mjs','exercise.mjs','slices.mjs','split.mjs','lightmap.mjs','hud.mjs','pad.mjs','capture.mjs','timer.mjs','save-dialog.mjs','package.json']
 export function fingerprint() {
   const h=createHash('sha256')
   for(const file of inputs)h.update(file).update(fs.readFileSync(new URL(file,import.meta.url)))

@@ -50,6 +50,13 @@ permission and serves the bundled page at a stable local HTTPS origin for
 DOM storage. Test saves, touch input and rendering on the target device.
 Set `WFE_ANDROID_TEST=1` with a test keystore to include the SDK integration test.
 
+### Native Android Vulkan
+
+[Build the standalone EchoLab APK](example/echolab/README.md#android-vulkan)
+for Android arm64. This target uses an Android Activity, native Vulkan
+swapchain, AAudio and an embedded V8 runtime. Use this build for EchoLab
+distribution. The generic HTML exporters below are separate web editions.
+
 ### Android WebGPU and Vulkan
 
 The default WebView launcher requests the fastest display mode at the current
@@ -68,7 +75,7 @@ up to 60 seconds. Launch the APK again to reload after that window. Chrome
 stores saves separately from WebView. Export existing saves before switching
 editions. If Chrome cannot launch, the APK opens its embedded WebView.
 
-EchoLab's Android **medium** profile targets up to 2,592,000 scene pixels
+EchoLab's browser **medium** profile targets up to 2,592,000 scene pixels
 (2400 × 1080 on a fullscreen 20:9 display), with no dynamic scaling. Tap to
 enter fullscreen. On WebGPU, **medium** and **low** reuse GPU render
 bundles and draw directly to the canvas. They use simplified lighting without

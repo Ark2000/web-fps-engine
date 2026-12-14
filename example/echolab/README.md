@@ -1,6 +1,6 @@
 # Echo Lab 07
 
-The browser and Windows editions share the game in [template/src](template/src).
+The browser, Android and Windows editions share the game in [template/src](template/src).
 The template builds against the engine at the [repository root](../..).
 Packaged templates carry a copy of it under `vendor/web-fps-engine`.
 
@@ -15,7 +15,7 @@ npm run build --prefix template
 ```
 
 Open `template/build/EchoLab.html` locally. See the [game guide](template/README.md)
-for controls and the [Android exporter](../../README.md#android-apk-export)
+for controls and the [Android Vulkan build](#android-vulkan)
 for APK packaging. Use `icon.xml` for the launcher icon.
 
 ## Windows x64
@@ -45,28 +45,38 @@ retaining the rest of the selected values. Web builds expose a UI pixel ratio
 limit. D3D12 keeps the HUD at window resolution and offers separate reflection
 resolution and post-processing quality controls.
 
-## Android 120 Hz profile
+## Android Vulkan
 
-Use Android Chrome with WebGPU, select **medium** in EchoLab and enable 120 Hz
-in the phone's display settings. If the system has per-app refresh controls,
-allow high refresh for Chrome. Tap a title action to request landscape
-fullscreen. The WebGPU direct pass renders the current geometry and lighting
-into the full-resolution canvas and reuses visibility bundles. It simplifies
-lighting and omits dynamic shadow maps and full-screen post-processing.
-**low** scales each dimension to 67%. **high** uses full effects at 93.2% on Android.
-**ultra** restores full resolution, shadows, bump maps, floor reflections
-and the original Three.js post-processing pipeline. The two editions use separate save
-origins. Reopen the game from the APK after closing Chrome.
+The standalone arm64 APK runs the shared game in V8 via Node.js Mobile,
+uses Skia for 2D assets and HUD, AAudio for stereo sound, and submits
+native Vulkan commands to an Android SurfaceView. It has a separate
+save directory. Use JSON export and import to move existing saves.
+Android 9+, a Vulkan 1.1 GPU and an arm64 device are required.
 
-From the repository root, after configuring the Android SDK and signing key
-as described in the root README, build the APK with
+On Windows install JDK 17, SDK platform 35, Build Tools 35.0.1, NDK r27d,
+Python with LIEF, and Node.js 26. Set ANDROID_NDK_HOME to the
+NDK directory and configure ANDROID_HOME, JAVA_HOME, WFE_KEYSTORE and
+WFE_STORE_PASSWORD as described in the root README. From the project root:
 
 ```sh
-npm run build --prefix example/echolab/template
-node dist/cli/index.js android --runtime chrome --id site.k2krark2k.echolab.vk --name "EchoLab GPU" --version-code 5 --version 1.4 --icon example/echolab/icon.xml --in example/echolab/template/build/EchoLab.html --out EchoLab-GPU.apk
+npm ci
+npm ci --prefix example/echolab/template
+npm ci --prefix example/echolab/native
+npm ci --prefix example/echolab/android
+npm run build --prefix example/echolab/android
+npm test --prefix example/echolab/android
 ```
 
-### Reproduce the phone benchmark
+The output is `tmp/EchoLab-Native.apk`. For 120 Hz, allow the device's
+high refresh mode for EchoLab Vulkan and select **medium** at 100%.
+The renderer uses full-size swapchain images with a depth attachment
+that stays on tile memory when supported. **low** uses 67% per axis,
+**high** uses 93.2% with effects and **ultra** uses full resolution
+with finer reflections and post-processing. The Vulkan shaders implement
+their own lighting, shadow, exposure and post-processing approximations.
+The native build doesn't load an HTML file or start a web server.
+
+### Reproduce the browser edition benchmark
 
 From the template directory, use a USB-connected test phone and a fresh
 Chrome tab. The harness uses QA save slots. The visible run moves the player

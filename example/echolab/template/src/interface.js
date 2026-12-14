@@ -378,7 +378,7 @@ export class Interface {
       g.profile?.direct &&
       !g.top &&
       !this.invalid &&
-      !this.stick &&
+      (!this.stick || g.o.native?.gpuStick) &&
       !this.owned.size &&
       !g.view.cut &&
       !g.view.cover &&
@@ -470,7 +470,7 @@ export class Interface {
     } else if (!g.sequence.isPlaying) this.hintFor = Math.max(0, this.hintFor - dt)
     // Keep simulation, input and the 3D camera at display rate. Reuse the last
     // overlay between paints unless a gesture or state transition needs it.
-    if (g.profile?.direct && !g.top && !this.invalid && !g.view.cut && !this.stick && !this.owned.size) {
+    if (g.profile?.direct && !g.top && !this.invalid && !g.view.cut && (!this.stick || g.o.native?.gpuStick) && !this.owned.size) {
       if (g.now < this.nextOverlay) return
       this.nextOverlay = g.now + 1 / 30
     }
