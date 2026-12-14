@@ -1,12 +1,12 @@
 import {
   applyWorldUVs
-} from "./chunk-JPLYGOQS.js";
+} from "./chunk-Q3ZN7TMB.js";
 import {
   MASK_DOOR,
   MASK_PHYSICS,
   MASK_SIGHT,
   MASK_SOLID
-} from "./chunk-MMOCR2NI.js";
+} from "./chunk-3JXRIYFN.js";
 
 // src/library/materials.ts
 import * as THREE from "three/webgpu";

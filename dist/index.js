@@ -30,7 +30,7 @@ import {
   CarryController,
   InteractionSystem,
   Inventory
-} from "./chunk-XUXS4YSL.js";
+} from "./chunk-N7D223KF.js";
 import {
   FOOTSTEP_SURFACES,
   MATERIAL_NAMES,
@@ -53,12 +53,12 @@ import {
   generateSfxSamples,
   materialInfo,
   meterUVs
-} from "./chunk-IQKREZG7.js";
+} from "./chunk-RJLFJN5U.js";
 import {
   SceneBuilder,
   applyWorldUVs,
   createBrushGeometry
-} from "./chunk-JPLYGOQS.js";
+} from "./chunk-Q3ZN7TMB.js";
 import {
   HALF_PI,
   MASK_ALL,
@@ -76,7 +76,7 @@ import {
   ease,
   mix,
   wrapAngle
-} from "./chunk-MMOCR2NI.js";
+} from "./chunk-3JXRIYFN.js";
 
 // src/core/Engine.ts
 import * as THREE from "three/webgpu";
