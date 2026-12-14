@@ -1,0 +1,10 @@
+# 11-field
+
+内置 ImageGen · 界面探索
+
+- concepts/ui/03-viewfinder.png
+- concepts/ui/04-logbook.png
+
+Use case: ui-mockup
+Art direction: Original immersive first-person psychological mystery game, 1999 coastal China acoustics institute, lab B-07. A high budget realistic in-game frame. The primary interface is a real object being operated by a night-shift technician. Lived-in document design, specific story clues, tactile depth, believable scale, art-directed negative space, restrained hierarchy. Strong clear silhouettes and surprisingly clean frame. Cold cyan reflected fluorescent light, pale tobacco paper, a small signal-red accent, directional pools of tungsten light and ink-dark, subtly textured shadows. Specific industrial materials of the period, quiet tension, no overt horror. Only a little purposeful wear. Precise Simplified Chinese typography, plausible catalog numbers, avoid random microtext. No web design, no graphical UI panels, no generic icons, no HUD cards, no badge pills, no menus floating in space, no logos, no borders, no promo copy, no concept labels, no watermark. Widescreen cinematic 16:9.
+Design art-board with two edge-to-edge game screenshots, single hairline separation. Left third 9:16 portrait phone in-game viewfinder gameplay looking into this same acoustic laboratory. No phone, no bezel. Show a spare quiet line-art right thumb icon for hand with a curve arrow, left thumb faint dot, tool pictograms in low opacity warm gray close to the bottom and screen edges, and tiny rec dot in top corner. Very sparse. Right 2/3 of the image is a close-up of a paper blueprint of the room on a stained foldout page of the same field book. Precise architectural ink floorplan in blueprint Prussian blue reversed out with white lines and a tiny red pencil ring and handwritten numbers. Right side two thin strips of photographic lab stills with pencil caption A and B and miniature ruled ink chart for an A/B comparison, heading "镜头对照", a small clip holding them. Make it look tangible, no modern menu or list.

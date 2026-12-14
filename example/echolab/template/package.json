@@ -1,0 +1,31 @@
+{
+  "name": "wfe-echo-lab-template",
+  "version": "1.0.0",
+  "description": "回声实验室 · an offline, playable first-person exploration template for web-fps-engine",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "qa": "node scripts/qa.mjs",
+    "check": "npm run qa",
+    "package": "node scripts/build.mjs && node scripts/package.mjs",
+    "validate-package": "node scripts/validate-package.mjs",
+    "build:qa": "node scripts/build.mjs --qa",
+    "format": "prettier --write src/*.js src/style.css scripts/*.mjs test/*.mjs",
+    "check:engine": "node scripts/engine-check.mjs",
+    "check:cpu": "node scripts/qa.mjs --cpu",
+    "check:logic": "node scripts/qa.mjs --logic"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "web-fps-engine": "file:vendor/web-fps-engine"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "playwright-core": "1.66.0",
+    "prettier": "3.10.3",
+    "sharp": "^0.35.6"
+  }
+}

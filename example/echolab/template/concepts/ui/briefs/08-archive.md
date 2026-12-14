@@ -1,0 +1,9 @@
+# 08-archive
+
+内置 ImageGen · 界面探索
+
+- concepts/ui/01-deck.png
+
+Use case: ui-mockup
+Art direction: Original immersive first-person psychological mystery game, 1999 coastal China acoustics institute, lab B-07. A high budget realistic in-game frame. The primary interface is a real object being operated by a night-shift technician. Lived-in document design, specific story clues, tactile depth, believable scale, art-directed negative space, restrained hierarchy. Strong clear silhouettes and surprisingly clean frame. Cold cyan reflected fluorescent light, pale tobacco paper, a small signal-red accent, directional pools of tungsten light and ink-dark, subtly textured shadows. Specific industrial materials of the period, quiet tension, no overt horror. Only a little purposeful wear. Precise Simplified Chinese typography, plausible catalog numbers, avoid random microtext. No web design, no graphical UI panels, no generic icons, no HUD cards, no badge pills, no menus floating in space, no logos, no borders, no promo copy, no concept labels, no watermark. Widescreen cinematic 16:9.
+Reference 1 provides the art direction of the actual game. Design the close up archive/save machine in the duty room. Central straight-on shot, 90s chunky warm grey slightly sun-yellowed desktop CRT. Large dim convex green monochrome screen with an honest technical diagnostic interface using dot-matrix Chinese type on dark glass, one oscilloscope waveform of three spikes then a strange fourth echo, “声学档案室” at the top, “02:00” and a simple text cursor on the screen beside “写入记录”. Tiny LED power and tactile keys on the bezel. A hand-labeled magnetic master reel in a tin and a graphite pencil barely visible on the edge of the desk. The CRT fills the frame, retro handset and coiled cables at left, warm desklamp glow. All controls must be real in-world objects. No overlays, no pasted graphical game menu. Moody, playable, stunning professional horror environmental narrative.

@@ -1,0 +1,10 @@
+# 05-pause
+
+内置 ImageGen · 界面探索
+
+- reports/release-pause.png
+- concepts/ui/01-deck.png
+
+Use case: ui-mockup
+Art direction: Original immersive first-person psychological mystery game, 1999 coastal China acoustics institute, lab B-07. A high budget realistic in-game frame. The primary interface is a real object being operated by a night-shift technician. Lived-in document design, specific story clues, tactile depth, believable scale, art-directed negative space, restrained hierarchy. Strong clear silhouettes and surprisingly clean frame. Cold cyan reflected fluorescent light, pale tobacco paper, a small signal-red accent, directional pools of tungsten light and ink-dark, subtly textured shadows. Specific industrial materials of the period, quiet tension, no overt horror. Only a little purposeful wear. Precise Simplified Chinese typography, plausible catalog numbers, avoid random microtext. No web design, no graphical UI panels, no generic icons, no HUD cards, no badge pills, no menus floating in space, no logos, no borders, no promo copy, no concept labels, no watermark. Widescreen cinematic 16:9.
+Image 1 is the old UI to completely replace, image 2 the approved new tape machine art. Game paused in the middle of investigating a dark sound lab. A single convincing still of the operator looking closely down at his PAUSED, pocket-sized metal and black portable cassette voice recorder with a glowing counter “02:17”, rolling spools and mechanical ivory and red push keys, leather strap. On its right a single sheet from his shift carbon paper notebook, warm pool of light; 2 pencil lines on it about “先看磁带背面”, spare graphite arrow. A folded yellow tape spine labeled “手动记录” and red pencil mark on one ticket represent save state, a metal slider for settings. Pocket recorder front-on with real painted markings “继续”, “存档”, “回放” near individual controls, minimal symbols only. Three-quarter of frame taken by just these two hero objects, remaining bench fades out in teal shadow. No floating text, no website.
