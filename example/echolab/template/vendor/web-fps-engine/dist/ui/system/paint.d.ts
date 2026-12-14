@@ -1,0 +1,51 @@
+import { type CanvasSurface, type UIRect } from '../canvas/index.js';
+import type { UIOption, UITheme, UIScreen, UISystemLayout } from './types.js';
+export declare const rect: (left: number, top: number, width: number, height: number) => UIRect;
+export declare const clamp: (n: number, a: number, b: number) => number;
+export declare const idx: (i: number) => string;
+export declare const midX: (r: UIRect) => number;
+export declare const midY: (r: UIRect) => number;
+export declare const right: (r: UIRect) => number;
+export declare const bottom: (r: UIRect) => number;
+type Fill = string | CanvasGradient;
+type Face = 'font' | 'mono' | 'display';
+/** A frame-local design grid. All interactive layout happens in logical surface pixels. */
+export declare class Paint {
+    readonly s: CanvasSurface;
+    readonly t: UITheme;
+    readonly screen: UIScreen;
+    readonly layout: UISystemLayout;
+    readonly time: number;
+    readonly hot: string;
+    readonly input: NonNullable<UIScreen['input']>;
+    readonly register: (item: UIOption, r: UIRect, adjust?: boolean, focus?: boolean) => void;
+    c: CanvasRenderingContext2D;
+    bounds: UIRect;
+    k: number;
+    small: number;
+    body: number;
+    label: number;
+    display: number;
+    margin: number;
+    narrow: boolean;
+    compact: boolean;
+    head: number;
+    foot: number;
+    area: UIRect;
+    constructor(s: CanvasSurface, t: UITheme, screen: UIScreen, layout: UISystemLayout, time: number, hot: string, input: NonNullable<UIScreen['input']>, register: (item: UIOption, r: UIRect, adjust?: boolean, focus?: boolean) => void);
+    shortcut(o: UIOption): string | undefined;
+    active(id: string): boolean;
+    font(px: number, face?: Face, tracking?: number, weight?: number): void;
+    text(str: string | undefined, x: number, y: number, px: number, color?: Fill, max?: number, align?: CanvasTextAlign, face?: Face, tracking?: number, weight?: number): number;
+    paragraph(str: string | undefined, r: UIRect, px?: number, color?: string, center?: boolean, leading?: number): number;
+    fill(r: UIRect, color: Fill, alpha?: number): void;
+    line(x: number, y: number, u: number, v: number, color?: Fill, alpha?: number, weight?: number): void;
+    diamond(x: number, y: number, d: number, color?: string, empty?: boolean): void;
+    /** Narrow spectral highlight: quadratic falloff from a white core to a tapered hairline. */
+    beam(x: number, y: number, w: number, strength?: number, peak?: number, color?: string): void;
+    spot(x: number, y: number, r: number, color: string, amount: number): void;
+    symbol(name: string, x: number, y: number, size: number, color?: string): boolean;
+    keycap(key: string, x: number, y: number, px: number, color: string): number;
+    image(img: CanvasImageSource | undefined, r: UIRect, cover?: boolean, alpha?: number, ax?: number, ay?: number): void;
+}
+export {};

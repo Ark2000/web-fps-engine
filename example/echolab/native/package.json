@@ -1,0 +1,18 @@
+{
+  "name": "echo-lab-win64",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node run.mjs",
+    "bench": "node run.mjs --benchmark",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@kmamal/gpu": "1.0.0-8",
+    "@kmamal/sdl": "0.11.13",
+    "@napi-rs/canvas": "1.2.1",
+    "koffi": "3.5.0",
+    "node-web-audio-api": "2.3.0"
+  }
+}

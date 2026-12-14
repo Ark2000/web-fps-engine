@@ -1,0 +1,1188 @@
+diff --git a/README.md b/README.md
+index 44308eb..f42ef23 100644
+--- a/README.md
++++ b/README.md
+@@ -7,7 +7,7 @@
+ - **WebGPU + TSL Native Rendering (`RenderPipeline`)**: built on `THREE.WebGPURenderer` & `THREE.RenderPipeline` with **`FastBloomNode`** (quarter-res Dual-Kawase TSL bloom cutting 12 passes down to 3–6 passes), half-resolution `GTAO`, `FXAA`, WFE's signature `wfeOpticalGrade`, **`PlanarReflection` + `planarReflectionNode`** (WebGPU-safe glossy marble floor reflections), **`LiveMonitor` + `PoseHistory` + `createMonitorMaterial`** (staggered CCTV & live cinema feeds), quantized `DynamicResolution`, WebGPU-native billboarded `ParticlePool`, and unified `ContextGuard`.
+ - **Declarative Scene, Spatial Distortion & Signal Graph (`web-fps-engine/scene`)**: `SceneBuilder`, `EntityBus`, plus **`SeamlessLoopSystem`** (non-Euclidean infinite corridors/loops), **`Escalator`** (instanced animated stepped conveyor), and **`ObservationWatcher`** (frustum + LOS unwatched-shift detector for mannequins & storefronts).
+ - **Lighting & Atmosphere (`web-fps-engine/lighting`)**: `LightStyle` rhythmic modulation patterns, `LightRig` (distance-sorted active light budget with linked emissive sync), `FlashlightRig`, and `Atmosphere` + pure-TSL `createSkyDome()`.
+-- **Grounded First-Person Motion & Cinematics (`web-fps-engine/motion`)**: `CameraRig`, `ViewModel`, and `SequencePlayer`.
++- **Grounded First-Person Motion & Cinematics (`web-fps-engine/motion`)**: `BodyCamera`, `CameraRig`, `ViewModel`, and `SequencePlayer`.
+ - **Items, Physics Carry & Interaction (`web-fps-engine/items`)**: `Inventory`, `CarryController`, and `InteractionSystem`.
+ - **Built-in Procedural Resource Libraries (`web-fps-engine/library`)** — zero external asset files required:
+   - **18 TSL PBR Materials (`createMaterialLibrary`)**: 12 industrial/architectural materials + 6 commercial mall materials (`polished_marble`, `terrazzo_floor`, `shutter_metal`, `mall_wood`, `cinema_carpet`, `parking_concrete`) — all sharing WFE's world-space micro-grain & floor-edge weathering (`applyWfeSignature`).
+@@ -25,3 +25,49 @@
+   }
+ }
+ ```
++
++## Body camera preset
++
++The local body-camera development branch adds an opt-in controller for a slow first-person inspection walk. Install this checkout as a file dependency, or use the vendored checkout in Echo Lab. The example release pin above predates these exports.
++
++```ts
++import { BodyCamera, BODY_CAMERA, CameraRig, FirstPersonController, bodyCameraInput } from 'web-fps-engine'
++import type { Input, SpatialWorld } from 'web-fps-engine'
++import type { PerspectiveCamera } from 'three/webgpu'
++
++export function explorer(world: SpatialWorld, camera: PerspectiveCamera, input: Input) {
++  const player = new FirstPersonController(world, BODY_CAMERA)
++  const rig = new CameraRig(camera)
++  const view = new BodyCamera(player, rig)
++  const stick = { x: 0, y: 0 }
++  const look = { dx: 0, dy: 0 }
++  const pan = { dx: 0, dy: 0 }
++  let rates = bodyCameraInput(innerWidth, innerHeight)
++
++  function resize(w: number, h: number) {
++    rates = bodyCameraInput(w, h)
++    input.touch?.setStick(rates.radius, rates.deadzone)
++    player.tune.fov = player.tune.sprintFov = rates.fov
++    player.tune.zoomFov = rates.fov * 0.67
++  }
++  resize(innerWidth, innerHeight)
++
++  function tick(dt: number) {
++    input.update(dt)
++    input.move(stick)
++    input.lookRadians(look, rates, 1, undefined, pan)
++    view.update(dt, {
++      forward: stick.y, right: stick.x, lookDx: look.dx, lookDy: look.dy,
++      sprint: input.down('sprint'), crouch: input.down('crouch'), zoom: input.down('zoom'),
++    }, { pan })
++    input.endFrame()
++  }
++  return { tick, resize, player, view, rig }
++}
++```
++
++Set up movement and action bindings on `Input` before calling `explorer`. Pass seconds to `tick`. The preset updates the controller and rig once. Do not also advance them from another system. For seamless portals call `view.advance(dt, move, { stress, holdBreath })`, shift the feet, then call `view.pose(dt)`. Apply scripted shots after this step and calculate interactions from the final camera matrix. Keep `rig.onFootstep` as the single source of ground contacts for audio. `rig.tune.motionScale = 0` suppresses additive movement while preserving aim, height changes and footfalls.
++
++On focus loss, release the input and call `view.stop()`. After a teleport, restore the player pose, call `view.reset()` and `view.pose(0)`, then reset the arms and lamp with `ViewModel.reset()` and `FlashlightRig.resetAim()`. The optional fourth and fifth arguments to `FlashlightRig.update` take a world-space emitter and convergence distance. Custom grades can call `ctx.sampleAt(uv)` to apply the same lens coordinates to HDR colour, depth, bloom and ambient occlusion.
++
++Run `npm ci`, `npm run typecheck` and `npm test`. The motion tests cover seven frame rates, contact and recovery, moving geometry, teleports, comfort settings and cinematic transitions.
+diff --git a/src/index.ts b/src/index.ts
+index bd0b81f..bcb5b34 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -88,7 +88,7 @@ export { createImpulse, fillImpulse, mulberry32, type ImpulseOptions, type Early
+ export { VoiceQueue, type VoiceLine, type VoicePlayback, type CaptionCallback, type VoiceQueueOptions } from './audio/VoiceQueue'
+ 
+ // UI, Input, I18n, Save
+-export { Input, type InputOptions, type ActionBinding, type LockState } from './ui/Input'
++export { Input, type InputOptions, type LookRates, type ActionBinding, type LockState } from './ui/Input'
+ export { TouchPad, type TouchPadOptions } from './ui/TouchPad'
+ export { OverlayManager, type OverlayOptions, type OverlayEntry, type OverlayManagerOptions } from './ui/OverlayManager'
+ export { I18n, type I18nOptions, type Dict, type Vars } from './ui/I18n'
+diff --git a/src/lighting/LightRig.ts b/src/lighting/LightRig.ts
+index e17512a..f12ac3e 100644
+--- a/src/lighting/LightRig.ts
++++ b/src/lighting/LightRig.ts
+@@ -373,6 +373,11 @@ export class FlashlightRig {
+     return this._on
+   }
+ 
++  /** Cut any aim lag across a camera cut, teleport or replay boundary. */
++  resetAim(): void {
++    this.initialized = false
++  }
++
+   /** Add the flashlight's world-space group to a scene. */
+   addTo(scene: THREE.Object3D): this {
+     scene.add(this.object)
+@@ -381,8 +386,11 @@ export class FlashlightRig {
+ 
+   /**
+    * @param moving 0..1 locomotion amount (scales hand sway).
++   * @param emitter Optional world-space origin on the animated light model.
++   * @param convergence Aim at the centre ray this many metres from the eye,
++   *   before adding reactive aim lag and sway. Zero keeps a parallel beam.
+    */
+-  update(dt: number, elapsed: number, moving = 0): void {
++  update(dt: number, elapsed: number, moving = 0, emitter?: Vec3Like, convergence = 0): void {
+     const cam = this.camera
+     cam.updateMatrixWorld()
+     cam.getWorldQuaternion(_qTarget)
+@@ -400,7 +408,21 @@ export class FlashlightRig {
+     _q.setFromAxisAngle(_fwd.set(1, 0, 0), Math.sin(elapsed * 2.6 + 0.4) * 0.004 * s)
+     this.object.quaternion.multiply(_q)
+     _off.copy(this.offset).applyQuaternion(_qTarget)
+-    this.object.position.copy(_camPos).add(_off)
++    if (emitter) {
++      this.object.position.set(emitter.x, emitter.y, emitter.z)
++      if (convergence > 0) {
++        // Rotate in camera-local space so a near target still lines up
++        // under pitch and roll. Keep the previously filtered aim quaternion.
++        _off.copy(_camPos).sub(this.object.position).applyQuaternion(_qTarget.invert())
++        _off.z -= convergence
++        if (_off.z < -1e-5) {
++          _q.setFromUnitVectors(_fwd.set(0, 0, -1), _off.normalize())
++          this.object.quaternion.multiply(_q)
++        }
++      }
++    } else {
++      this.object.position.copy(_camPos).add(_off)
++    }
+ 
+     if (this._on && this.drain > 0) {
+       this.battery = Math.max(0, this.battery - this.drain * dt)
+diff --git a/src/motion/BodyCamera.ts b/src/motion/BodyCamera.ts
+new file mode 100644
+index 0000000..d9fc233
+--- /dev/null
++++ b/src/motion/BodyCamera.ts
+@@ -0,0 +1,351 @@
++import { clamp, damp } from '../core/rng'
++import type { LookRates } from '../ui/Input'
++import type { ControllerTune, FirstPersonController, MoveInput } from '../world/FirstPersonController'
++import { CameraRig, Spring, noise1, type CameraGait } from './CameraRig'
++
++/** A slow inspection walk. Copy these metre/second values into a controller
++ * or use your game's own locomotion tuning with the same camera. */
++export const BODY_CAMERA = Object.freeze({
++  eye: 1.58,
++  crouchEye: 1.01,
++  radius: 0.255,
++  walkSpeed: 1.48,
++  sprintSpeed: 2.67,
++  crouchSpeed: 0.78,
++  fov: 74,
++  sprintFov: 74,
++  zoomFov: 49.5,
++  zoomSpeed: 1.04,
++  minPitch: -1.41,
++  maxPitch: 1.41,
++} satisfies ControllerTune)
++
++/** Call on initialisation and viewport changes, then use Input.lookRadians.
++ * The short axis, not pixel density or monitor DPI, controls finger travel. */
++export function bodyCameraInput(
++  width: number,
++  height: number,
++): LookRates & {
++  radius: number
++  deadzone: number
++  fov: number
++} {
++  const side = Math.max(1, Math.min(width, height))
++  return {
++    mouse: 0.00215,
++    drag: 0.0034,
++    touch: 2.7 / Math.max(320, side),
++    horizontal: 1.82,
++    vertical: 1.34,
++    stick: 2.02,
++    radius: clamp(side * 0.14, 38, 78),
++    deadzone: 0.085,
++    fov: height > width ? 83 : BODY_CAMERA.fov,
++  }
++}
++
++export interface BodyCameraOptions {
++  /** Response rates in reciprocal seconds. */
++  lookResponse?: number
++  startResponse?: number
++  brakeResponse?: number
++  postureResponse?: number
++  /** Optional deterministic variation between footsteps. */
++  seed?: number
++  /** Scale gait without changing walk speed or the total number of contacts. */
++  sway?: number
++}
++
++export interface BodyCameraSignals {
++  /** 0..1, deepens breathing while keeping aim input independent. */
++  stress?: number
++  holdBreath?: boolean
++  /** Additional angular travel in radians over this frame from continuous
++   * devices. Use the optional pan output of Input.lookRadians. */
++  pan?: { dx: number; dy: number }
++}
++
++const PI = Math.PI
++const finite = (n: number) => (Number.isFinite(n) ? n : 0)
++const smooth = (t: number) => t * t * (3 - 2 * t)
++const duration = (s: number) => clamp(finite(s), 0, 0.1)
++
++/** First-person locomotion and a replaceable pose for CameraRig. Neither
++ * input events nor a rendering context are required. Call update INSTEAD
++ * of updating the controller and rig separately, or split advance / pose
++ * around portals and scripted relocations. A hard teleport needs reset().
++ *
++ * The character and the eye have separate collision queries. A footstep
++ * belongs to the distance the body covered, even with zero camera motion. */
++export class BodyCamera {
++  readonly tune: Required<BodyCameraOptions>
++  readonly gait: CameraGait = {
++    eyeHeight: 0,
++    bobPhase: 0,
++    bobWeight: 0,
++    bobX: 0,
++    bobY: 0,
++    forward: 0,
++    pitch: 0,
++    yaw: 0,
++    roll: 0,
++  }
++  /** Actual sight rotation for first-person arms, in radians this frame. */
++  readonly look = { dx: 0, dy: 0 }
++  /** Smoothed, not Boolean. Useful for mixing posture-specific audio. */
++  posture = 0
++  exertion = 0
++  distance = 0
++  speed = 0
++  private clock = 0
++  private stride = 0
++  private phase = 0
++  private floor = 0
++  private grade = 0
++  private lean = 0
++  private headSpeed = 0
++  private yawDebt = 0
++  private pitchDebt = 0
++  private respiration = 0
++  private air = 1
++  private pulse = 0
++  private readonly heel = new Spring(0, 47, 0.41)
++  private readonly tilt = new Spring(0, 17, 0.9)
++
++  constructor(
++    readonly controller: FirstPersonController,
++    readonly rig: CameraRig,
++    o: BodyCameraOptions = {},
++  ) {
++    this.tune = {
++      lookResponse: o.lookResponse ?? 65,
++      startResponse: o.startResponse ?? 10.4,
++      // Closed-form travel includes the fractional braking interval that
++      // disappears with an end-of-frame velocity sample.
++      brakeResponse: o.brakeResponse ?? 13.55,
++      postureResponse: o.postureResponse ?? 10,
++      sway: o.sway ?? 1,
++      seed: o.seed ?? 37,
++    }
++    this.reset()
++  }
++
++  /** Forget pending input on focus loss. The pose stays frozen while the
++   * overlay is open. Resuming never plays buffered mouse travel. */
++  stop(): void {
++    const s = this.controller.state
++    this.yawDebt = this.pitchDebt = this.look.dx = this.look.dy = 0
++    s.vx = s.vz = 0
++    s.moving = s.sprint = s.step = false
++  }
++
++  reset(): void {
++    const { state: s, tune } = this.controller
++    this.stop()
++    this.rig.reset()
++    this.clock = this.distance = this.stride = this.lean = this.grade = 0
++    this.headSpeed = this.speed = this.exertion = this.respiration = this.pulse = 0
++    this.floor = s.y
++    this.phase = 0.45
++    this.air = 1
++    this.posture = s.crouch ? 1 : 0
++    this.heel.reset(0)
++    this.tilt.reset(0)
++    s.eyeHeight = s.crouch ? tune.crouchEye : tune.eye
++    s.bob = 0
++    s.pace = this.phase * PI
++    this.rig.state.footsteps = 0
++    this.gait.eyeHeight = s.eyeHeight
++    this.sample()
++  }
++
++  update(dt: number, input: MoveInput, signals?: BodyCameraSignals): void {
++    if (!(dt > 0 && Number.isFinite(dt))) return
++    this.advance(dt, input, signals)
++    this.pose(dt)
++  }
++
++  advance(dt: number, input: MoveInput, signals?: BodyCameraSignals): void {
++    const seconds = duration(dt)
++    if (!seconds) return
++    const { state: s, tune: t } = this.controller
++    const a = this.tune
++    // The world can move between calls. Settle overlap before measuring
++    // this frame's walk so even a simultaneous strafe stays purely lateral.
++    this.controller.world.resolveCircle(s, t.radius, s.y + 0.12, s.y + s.eyeHeight + 0.14, t.mask)
++    const yaw = s.yaw,
++      pitch = s.pitch
++    this.yawDebt += finite(input.lookDx)
++    const limit = clamp(s.pitch - this.pitchDebt - finite(input.lookDy), t.minPitch, t.maxPitch)
++    this.pitchDebt = s.pitch - limit
++    s.crouch = input.crouch
++    const length = Math.hypot(input.forward, input.right)
++    const scale = 1 / Math.max(1, length)
++    s.sprint = !!input.sprint && !s.crouch && !input.zoom && length > 0.05
++    const pace = input.zoom ? t.zoomSpeed : s.sprint ? t.sprintSpeed : t.walkSpeed
++    const response = Math.max(0.001, length > 0.001 ? a.startResponse : a.brakeResponse)
++    s.step = false
++    // Bound the distance of each contact test. Continuous exponential
++    // integration keeps the stopping distance stable even at 24 Hz.
++    const count = Math.ceil(seconds * 180 - 1e-9) || 1
++    const h = seconds / count
++    const kh = Math.max(0.001, a.lookResponse) * h
++    const catchUp = -Math.expm1(-kh)
++    // A held stick / key is a continuous pan, not a sequence of flicks.
++    // Integrate its velocity with one quarter direct and the rest through
++    // the same filter as the mouse. The full travel is conserved on release.
++    const panBlend = 1 - (0.75 * catchUp) / kh
++    const panX = finite(signals?.pan?.dx ?? 0) / count
++    const panY = finite(signals?.pan?.dy ?? 0) / count
++    const blend = -Math.expm1(-response * h)
++    const stress = clamp(signals?.stress ?? 0)
++    for (let n = 0; n < count; n++) {
++      const pitchTarget = s.pitch - this.pitchDebt
++      const tilt = panY ? pitchTarget - clamp(pitchTarget - panY, t.minPitch, t.maxPitch) : 0
++      const dx = this.yawDebt * catchUp + panX * panBlend
++      const dy = this.pitchDebt * catchUp + tilt * panBlend
++      s.yaw -= dx
++      s.pitch -= dy
++      this.yawDebt += panX - dx
++      this.pitchDebt += tilt - dy
++      this.posture = damp(this.posture, s.crouch ? 1 : 0, a.postureResponse, h)
++      const lower = smooth(this.posture)
++      s.eyeHeight = t.eye + lower * (t.crouchEye - t.eye)
++      const drive = (pace + this.posture * (t.crouchSpeed - pace)) * scale
++      const cos = Math.cos(s.yaw),
++        sin = Math.sin(s.yaw)
++      const wantX = drive * (input.right * cos - input.forward * sin)
++      const wantZ = -drive * (input.forward * cos + input.right * sin)
++      const x = s.x,
++        z = s.z,
++        y = s.y
++      const dvx = (wantX - s.vx) * blend,
++        dvz = (wantZ - s.vz) * blend
++      const travelX = h * wantX - dvx / response
++      const travelZ = h * wantZ - dvz / response
++      this.controller.world.move(s, travelX, travelZ, t.radius, s.eyeHeight + 0.14, t.mask)
++      const stepX = s.x - x,
++        stepZ = s.z - z
++      const hitX = Math.abs(stepX - travelX) > 1e-8
++      const hitZ = Math.abs(stepZ - travelZ) > 1e-8
++      // Project requested travel onto the resolved tangent. A moving door
++      // may push an idle actor clear by much more than a single frame's
++      // travel. That correction changes position only, never gait or speed.
++      const length2 = stepX * stepX + stepZ * stepZ
++      const fraction =
++        hitX || hitZ ? (length2 > 1e-16 ? clamp((stepX * travelX + stepZ * travelZ) / length2) : 0) : 1
++      const vx = (stepX * fraction) / h,
++        vz = (stepZ * fraction) / h
++      s.vx = hitX ? vx : s.vx + dvx
++      s.vz = hitZ ? vz : s.vz + dvz
++      this.integrate(
++        h,
++        -dx / h,
++        -vx * sin - vz * cos,
++        vx * cos - vz * sin,
++        (s.y - y) / h,
++        stress,
++        !!signals?.holdBreath,
++      )
++    }
++    this.look.dx = yaw - s.yaw
++    this.look.dy = pitch - s.pitch
++    s.moving = Math.hypot(s.vx, s.vz) > 0.03
++    s.fov = damp(s.fov, input.zoom ? t.zoomFov : s.sprint && s.moving ? t.sprintFov : t.fov, 10, seconds)
++    this.sample()
++  }
++
++  private integrate(
++    h: number,
++    turn: number,
++    longitudinal: number,
++    across: number,
++    rise: number,
++    stress: number,
++    hold: boolean,
++  ): void {
++    const s = this.controller.state
++    this.clock += h
++    const v = Math.hypot(longitudinal, across)
++    this.distance += v * h
++    this.speed = damp(this.speed, v, 14, h)
++    this.floor = damp(this.floor, s.y, 24, h)
++    this.grade = damp(this.grade, clamp(rise, -0.58, 0.58), 6.5, h)
++    this.headSpeed = damp(this.headSpeed, longitudinal, 8.4, h)
++    this.tilt.target = clamp((this.headSpeed - longitudinal) * 0.015, -0.026, 0.026)
++    this.tilt.update(h)
++    // Saturate the total bank, so a fast flick while strafing cannot
++    // rotate the horizon beyond the same limits as a regular turn.
++    const bank = clamp(turn * 0.0059 - across * 0.00874, -0.028, 0.028)
++    this.lean = damp(this.lean, bank, 9.5, h)
++    const load = clamp(v * 0.264 + Math.max(0, this.grade) + stress * 0.57)
++    this.exertion = damp(this.exertion, load, load > this.exertion ? 0.49 : 0.15, h)
++    this.air = damp(this.air, hold ? 0.025 : 1, hold ? 9 : 4, h)
++    this.pulse = damp(this.pulse, stress, 3, h)
++    this.respiration += (1.36 + 1.12 * this.exertion + 1.58 * this.pulse) * h
++    // Fit a footfall interval through the walk, hurry and crouch paces.
++    // Vary *length* once per contact; jittering it per frame causes drift.
++    const reach = 0.732 + clamp(v - 1.48, -1.48, 1.85) * 0.168
++    const irregularity = 1 + 0.055 * noise1(this.tune.seed + this.stride * 2.73)
++    const step = reach * (1 - this.posture * 0.14) * irregularity
++    this.phase += (v * h) / step
++    if (this.phase >= 1) {
++      this.phase -= 1
++      this.stride++
++      s.step = true
++      this.rig.state.footsteps++
++      this.heel.kick(-0.00206 * (1 + 0.18 * noise1(this.stride * 4.21)))
++      this.rig.onFootstep?.(this.stride % 2 ? 'left' : 'right', v)
++    }
++    this.heel.update(h)
++  }
++
++  private sample(): void {
++    const g = this.gait,
++      s = this.controller.state
++    const phase = PI * (this.stride + this.phase)
++    const v = this.speed
++    const seconds = this.clock
++    const texture = 1 + 0.078 * noise1(0.54 * phase + this.tune.seed)
++    const strength = Math.min(1, v / 0.626) * (0.5 + 0.337 * Math.min(4, v))
++    const weight = strength * (1 - 0.46 * this.posture) * texture * this.tune.sway
++    const phaseAir = this.respiration + 0.143 * Math.sin(0.87 * seconds)
++    const breath =
++      this.air *
++      (1 + 0.32 * this.exertion + this.pulse * 1.12) *
++      (Math.sin(phaseAir) + 0.24 * Math.sin(2 * phaseAir - 0.32 * Math.sin(seconds * 0.53)))
++    const swing = Math.sin(phase + 0.23)
++    const load = Math.cos(phase * 2 - 0.48)
++    const foot = this.heel.value
++    g.eyeHeight = s.eyeHeight + this.floor - s.y
++    g.bobPhase = s.pace = phase
++    g.bobWeight = s.bob = weight
++    g.bobX = weight * (0.02297 * swing + 0.00215 * Math.sin(3 * phase + 0.26))
++    g.bobY = weight * (-0.021 * load + foot + 0.0022 * swing) + 0.00507 * breath
++    g.forward = 0.046 * this.posture
++    g.yaw =
++      weight * (0.00571 * Math.sin(phase - 0.587) + 0.00169 * Math.sin(phase * 2)) +
++      0.00256 * noise1(seconds * 1.074) * Math.min(1, seconds * 3)
++    g.pitch =
++      this.tilt.value +
++      0.044 * this.grade +
++      0.00158 * breath +
++      0.00031 * Math.sin(seconds * 8.53) +
++      weight * (0.00429 * Math.sin(2 * phase - 0.18) + foot + 0.0015 * swing)
++    g.roll =
++      this.lean +
++      weight * (0.01177 * Math.sin(phase - 0.23) + 0.00231 * load) +
++      0.00218 * noise1(seconds * 0.928) * Math.min(1, seconds * 3)
++  }
++
++  /** Apply gameplay impulses and focus after computing the gait. Apply any
++   * scripted sequence after this method and use the final camera for picks. */
++  pose(dt: number, elapsed = this.clock): void {
++    const { state: s, world, tune } = this.controller
++    const camera = this.rig.camera
++    this.rig.update(duration(dt), s, elapsed, this.gait)
++    if (world.resolveCircle(camera.position, tune.radius, s.y + 0.12, s.y + s.eyeHeight + 0.14, tune.mask)) {
++      camera.updateMatrixWorld()
++    }
++  }
++}
+diff --git a/src/motion/CameraRig.ts b/src/motion/CameraRig.ts
+index 559389b..2d8baa4 100644
+--- a/src/motion/CameraRig.ts
++++ b/src/motion/CameraRig.ts
+@@ -84,6 +84,20 @@ export interface CameraRigInput {
+ 
+ export type FootSide = 'left' | 'right'
+ 
++/** Optional external locomotion layer. All distances are metres and angles
++ * are radians. Values are unscaled; only the rig applies motionScale. */
++export interface CameraGait {
++  eyeHeight: number
++  bobPhase: number
++  bobWeight: number
++  bobX: number
++  bobY: number
++  forward: number
++  yaw: number
++  pitch: number
++  roll: number
++}
++
+ export interface CameraRigOptions {
+   eyeHeight?: number
+   crouchEyeHeight?: number
+@@ -264,10 +278,12 @@ export class CameraRig {
+     this.land.reset(0)
+     this.state.trauma = 0
+     this.state.bobWeight = 0
++    this.stepIndex = Math.floor((this.state.bobPhase - Math.PI / 2) / Math.PI)
++    this.lastFov = -1
+     this.prevY = NaN
+   }
+ 
+-  update(dt: number, input: CameraRigInput, elapsed = 0): void {
++  update(dt: number, input: CameraRigInput, elapsed = 0, gait?: CameraGait): void {
+     const t = this.tune
+     const s = this.state
+     const ms = t.motionScale
+@@ -287,40 +303,53 @@ export class CameraRig {
+     this.wasGrounded = grounded
+     s.grounded = grounded
+ 
+-    // --- crouch eye height -------------------------------------------------------------------------------
+-    const eyeTarget = input.crouch ? t.crouchEyeHeight : t.eyeHeight
+-    s.eyeHeight += (eyeTarget - s.eyeHeight) * (1 - Math.exp(-t.crouchSpeed * step))
+-
+-    // --- figure-8 bob + footsteps ------------------------------------------------------------------------
+-    const speed = Math.hypot(input.vx, input.vz)
+-    s.speed = speed
+-    const moving = grounded && speed > 0.15
+-    const weightTarget = moving ? Math.min(1.4, speed / t.walkSpeed) : 0
+-    s.bobWeight += (weightTarget - s.bobWeight) * (1 - Math.exp(-8 * step))
+-    if (moving) {
+-      const stride = t.stepLength * (input.sprint ? 1.25 : input.crouch ? 0.75 : 1)
+-      // One footstep per π of phase: troughs of the vertical (2×) bob land on every step.
+-      s.bobPhase += ((speed * step) / stride) * Math.PI
+-      const idx = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
+-      if (idx > this.stepIndex) {
+-        this.stepIndex = idx
+-        s.footsteps++
+-        this.onFootstep?.((idx & 1) === 0 ? 'right' : 'left', speed)
+-      }
+-    } else {
+-      // Ease phase toward the nearest rest point so resuming doesn't double-step.
+-      this.stepIndex = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
+-    }
+-    s.bobX = Math.sin(s.bobPhase) * t.bobLateral * s.bobWeight * ms
+-    s.bobY = (Math.cos(2 * s.bobPhase) - 1) * 0.5 * t.bobVertical * s.bobWeight * ms
+-
+-    // --- strafe roll ------------------------------------------------------------------------------------
++    // A supplied gait owns step timing and the eye transform. Landing,
++    // focus, zoom and impulses remain common to both locomotion paths.
+     const cy = Math.cos(input.yaw)
+     const sy = Math.sin(input.yaw)
+     _right.set(cy, 0, -sy)
+-    const side = input.vx * _right.x + input.vz * _right.z
+-    const rollTarget = -Math.sign(side) * Math.min(1, Math.abs(side) / t.rollSpeed) * t.rollAngle * DEG * ms
+-    s.roll += (rollTarget - s.roll) * (1 - Math.exp(-10 * step))
++    if (gait) {
++      s.eyeHeight = gait.eyeHeight
++      s.speed = Math.hypot(input.vx, input.vz)
++      s.bobPhase = gait.bobPhase
++      s.bobWeight = gait.bobWeight
++      s.bobX = gait.bobX * ms
++      s.bobY = gait.bobY * ms
++      s.roll = gait.roll * ms
++      this.stepIndex = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
++    } else {
++      // --- crouch eye height -------------------------------------------------------------------------------
++      const eyeTarget = input.crouch ? t.crouchEyeHeight : t.eyeHeight
++      s.eyeHeight += (eyeTarget - s.eyeHeight) * (1 - Math.exp(-t.crouchSpeed * step))
++
++      // --- figure-8 bob + footsteps ------------------------------------------------------------------------
++      const speed = Math.hypot(input.vx, input.vz)
++      s.speed = speed
++      const moving = grounded && speed > 0.15
++      const weightTarget = moving ? Math.min(1.4, speed / t.walkSpeed) : 0
++      s.bobWeight += (weightTarget - s.bobWeight) * (1 - Math.exp(-8 * step))
++      if (moving) {
++        const stride = t.stepLength * (input.sprint ? 1.25 : input.crouch ? 0.75 : 1)
++        // One footstep per π of phase: troughs of the vertical (2×) bob land on every step.
++        s.bobPhase += ((speed * step) / stride) * Math.PI
++        const idx = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
++        if (idx > this.stepIndex) {
++          this.stepIndex = idx
++          s.footsteps++
++          this.onFootstep?.((idx & 1) === 0 ? 'right' : 'left', speed)
++        }
++      } else {
++        // Ease phase toward the nearest rest point so resuming doesn't double-step.
++        this.stepIndex = Math.floor((s.bobPhase - Math.PI / 2) / Math.PI)
++      }
++      s.bobX = Math.sin(s.bobPhase) * t.bobLateral * s.bobWeight * ms
++      s.bobY = (Math.cos(2 * s.bobPhase) - 1) * 0.5 * t.bobVertical * s.bobWeight * ms
++
++      // --- strafe roll ------------------------------------------------------------------------------------
++      const side = input.vx * _right.x + input.vz * _right.z
++      const rollTarget = -Math.sign(side) * Math.min(1, Math.abs(side) / t.rollSpeed) * t.rollAngle * DEG * ms
++      s.roll += (rollTarget - s.roll) * (1 - Math.exp(-10 * step))
++    }
+ 
+     // --- springs ------------------------------------------------------------------------------------------
+     this.punchPitch.update(step)
+@@ -367,23 +396,25 @@ export class CameraRig {
+     // --- compose ---------------------------------------------------------------------------------------------
+     const cam = this.camera
+     const lateral = s.bobX + shX
+-    const down = this.punchPos.value
++    const impulse = gait ? ms : 1
++    const down = this.punchPos.value * impulse
++    const depth = shZ - (gait?.forward ?? 0) * ms
+     cam.position.set(
+-      input.x + _right.x * lateral + shZ * sy,
+-      eyeY + s.bobY + s.landOffset - down,
+-      input.z + _right.z * lateral + shZ * cy,
++      input.x + _right.x * lateral + depth * sy,
++      eyeY + s.bobY + s.landOffset * impulse - down,
++      input.z + _right.z * lateral + depth * cy,
+     )
+-    const pitchBob = Math.sin(2 * s.bobPhase + 0.6) * 0.0025 * s.bobWeight * ms
++    const pitchBob = gait ? gait.pitch * ms : Math.sin(2 * s.bobPhase + 0.6) * 0.0025 * s.bobWeight * ms
+     _euler.set(
+-      input.pitch + this.lookPitch * this.lookBlend + this.punchPitch.value * DEG + shP + pitchBob,
+-      input.yaw + this.lookYaw * this.lookBlend + this.punchYaw.value * DEG + shY,
+-      s.roll + this.punchRoll.value * DEG + shR,
++      input.pitch + this.lookPitch * this.lookBlend + this.punchPitch.value * DEG * impulse + shP + pitchBob,
++      input.yaw + this.lookYaw * this.lookBlend + this.punchYaw.value * DEG * impulse + shY + (gait?.yaw ?? 0) * ms,
++      s.roll + this.punchRoll.value * DEG * impulse + shR,
+       'YXZ',
+     )
+     cam.quaternion.setFromEuler(_euler)
+-    const fov = (input.fov ?? t.fov) + this.zoom.value + this.fovKick.value
++    const fov = (input.fov ?? t.fov) + this.zoom.value + this.fovKick.value * impulse
+     s.fov = fov
+-    if (Math.abs(fov - this.lastFov) > 1e-3) {
++    if (Math.abs(fov - this.lastFov) > 1e-3 || Math.abs(cam.fov - fov) > 1e-3) {
+       cam.fov = fov
+       cam.updateProjectionMatrix()
+       this.lastFov = fov
+diff --git a/src/motion/ViewModel.ts b/src/motion/ViewModel.ts
+index 5728beb..bc0322e 100644
+--- a/src/motion/ViewModel.ts
++++ b/src/motion/ViewModel.ts
+@@ -82,6 +82,23 @@ export class ViewModel {
+     this.root.visible = false
+   }
+ 
++  /** Reset secondary motion on a teleport or a replay boundary. Keep the
++   * mounted model, discard any pending swap and deferred holster callback. */
++  reset(raised = false): void {
++    this.ownPhase = this.sprintBlend = 0
++    this.onHolstered = null
++    this.pendingModel = undefined
++    this.swayYaw.reset(0)
++    this.swayPitch.reset(0)
++    this.swayRoll.reset(0)
++    this.kickBack.reset(0)
++    this.kickPitch.reset(0)
++    this.lower.reset(raised ? 0 : 1)
++    this.state = raised ? 'ready' : 'holstered'
++    this.root.visible = raised
++    this.update(0)
++  }
++
+   /** Set the held model without animation. */
+   setModel(obj: THREE.Object3D | null): void {
+     if (this.model) this.pivot.remove(this.model)
+diff --git a/src/motion/index.ts b/src/motion/index.ts
+index 1093a40..e30aba5 100644
+--- a/src/motion/index.ts
++++ b/src/motion/index.ts
+@@ -3,10 +3,15 @@ export {
+   Spring,
+   noise1,
+   type CameraRigInput,
++  type CameraGait,
+   type CameraRigOptions,
+   type CameraRigState,
+   type FootSide,
+ } from './CameraRig'
++export {
++  BodyCamera, BODY_CAMERA, bodyCameraInput,
++  type BodyCameraOptions, type BodyCameraSignals,
++} from './BodyCamera'
+ export { ViewModel, type ViewModelOptions, type ViewModelInput, type ViewModelState } from './ViewModel'
+ export {
+   SequencePlayer,
+diff --git a/src/render/RenderPipeline.ts b/src/render/RenderPipeline.ts
+index 6c3d1e0..c3f5ba1 100644
+--- a/src/render/RenderPipeline.ts
++++ b/src/render/RenderPipeline.ts
+@@ -71,6 +71,9 @@ export interface GradeContext {
+   warmth: any
+   /** Source color grade micro-contrast uniform (`uniform(float)`). */
+   contrast: any
++  /** Sample the same perspective ray across colour, depth, bloom and AO.
++   * For optical distortion, use this before the display-space grade. */
++  sampleAt: (uv: any) => { color: any; depth: any; viewDistance: any; bloom: any; ao: any }
+   /** Direct access to the underlying TSL scene pass node. */
+   scenePass: any
+ }
+@@ -242,6 +245,8 @@ export class RenderPipeline implements System {
+       this.uniforms.aoStrength.value = 0
+     }
+ 
++    const bloomTexture = this.bloomNode?.getTextureNode()
++    const aoTexture = this.aoNode?.getTextureNode()
+     const ctx: GradeContext = {
+       color: sceneColor,
+       depth: sceneDepth,
+@@ -261,6 +266,18 @@ export class RenderPipeline implements System {
+       grainStrength: this.uniforms.grainStrength,
+       warmth: this.uniforms.warmth,
+       contrast: this.uniforms.contrast,
++      sampleAt: (uv: any) => {
++        const depth = sceneDepth.sample(uv).r
++        const near = this.uniforms.near as any
++        const far = this.uniforms.far as any
++        return {
++          color: sceneColor.sample(uv),
++          depth,
++          viewDistance: near.mul(far).div(far.sub(depth.mul(far.sub(near)))),
++          bloom: bloomTexture ? bloomTexture.sample(uv) : bloomOut,
++          ao: aoTexture ? clamp(aoTexture.sample(uv).r, 0.0, 1.0) : aoOut,
++        }
++      },
+       scenePass: this.scenePass,
+     }
+ 
+diff --git a/src/ui/Input.ts b/src/ui/Input.ts
+index e3822c2..fdd7308 100644
+--- a/src/ui/Input.ts
++++ b/src/ui/Input.ts
+@@ -58,6 +58,17 @@ interface ActionState {
+ 
+ const TEXT_INPUT = /^(INPUT|TEXTAREA|SELECT)$/
+ 
++/** Radians per CSS pixel for pointers, radians per second at full
++ * deflection for continuous sources. TouchPad.lookScale defaults to 1. */
++export interface LookRates {
++  mouse: number
++  drag: number
++  touch: number
++  horizontal: number
++  vertical: number
++  stick: number
++}
++
+ export class Input {
+   readonly target: HTMLElement
+   readonly touch: TouchPad | null
+@@ -208,6 +219,35 @@ export class Input {
+     this.arrowDx = this.arrowDy = this.padX = this.padY = 0
+   }
+ 
++  /** Consume all look channels once in radians. This alternative to look()
++   * preserves native pointer deltas for physical dragging. Rates replace
++   * pixel sensitivity; gain is the user's dimensionless adjustment.
++   * If pan is supplied, write keyboard / stick angular travel there and
++   * leave only direct mouse and touch travel in out. */
++  lookRadians(out: { dx: number; dy: number }, rates: LookRates, gain = 1,
++    pointer?: { x: number; y: number }, pan?: { dx: number; dy: number }): void {
++    if (pointer) {
++      pointer.x = this.ldx
++      pointer.y = this.ldy
++    }
++    out.dx = out.dy = 0
++    this.touch?.look(out)
++    const scale = this.locked ? rates.mouse : rates.drag
++    const pad = this.padLook > 0 ? rates.stick / this.padLook : 0
++    const arrow = this.arrowLook > 0 ? 1 / this.arrowLook : 0
++    const gainY = gain * (this.invertY ? -1 : 1)
++    const dx = (this.padX * pad + this.arrowDx * arrow * rates.horizontal) * gain
++    const dy = (this.padY * pad + this.arrowDy * arrow * rates.vertical) * gainY
++    out.dx = (out.dx * rates.touch + this.ldx * scale) * gain + (pan ? 0 : dx)
++    out.dy = (out.dy * rates.touch + this.ldy * scale) * gainY + (pan ? 0 : dy)
++    if (pan) {
++      pan.dx = dx
++      pan.dy = dy
++    }
++    this.ldx = this.ldy = 0
++    this.arrowDx = this.arrowDy = this.padX = this.padY = 0
++  }
++
+   /** Per-frame integration: gamepad poll, arrow-key look, touch taps. Call once before reading. */
+   update(dt: number): void {
+     if (!this._enabled) return
+diff --git a/src/ui/TouchPad.ts b/src/ui/TouchPad.ts
+index 6abb6fa..6d5975b 100644
+--- a/src/ui/TouchPad.ts
++++ b/src/ui/TouchPad.ts
+@@ -52,8 +52,8 @@ export class TouchPad {
+   enabled = true
+   private readonly el: HTMLElement
+   private readonly mode: 'floating' | 'fixed'
+-  private readonly radius: number
+-  private readonly dead: number
++  private radius: number
++  private dead: number
+   private readonly fixedAt: { x: number; y: number }
+   private readonly split: number
+   private readonly lookScale: number
+@@ -208,6 +208,23 @@ export class TouchPad {
+     }
+   }
+ 
++  /** Recalibrate after rotation or a profile switch, without replacing
++   * pointer listeners or stealing an active right-hand drag. */
++  setStick(radius: number, deadzone = this.dead): void {
++    if (!(Number.isFinite(radius) && radius > 0 && deadzone >= 0 && deadzone < 1)) return
++    this.radius = radius
++    this.dead = deadzone
++    if (this.base && this.knob) {
++      const k = Math.round(radius * 0.8)
++      this.base.style.width = this.base.style.height = (radius * 2) + 'px'
++      this.base.style.margin = -radius + 'px 0 0 ' + -radius + 'px'
++      this.knob.style.width = this.knob.style.height = k + 'px'
++      this.knob.style.margin = -k / 2 + 'px 0 0 ' + -k / 2 + 'px'
++    }
++    if (this.move) this.updateStick(this.move.x, this.move.y)
++    else this.paint()
++  }
++
+   private updateStick(x: number, y: number): void {
+     let vx = (x - this.cx) / this.radius
+     let vy = (y - this.cy) / this.radius
+diff --git a/src/world/SpatialWorld.ts b/src/world/SpatialWorld.ts
+index 4f80920..dbab75b 100644
+--- a/src/world/SpatialWorld.ts
++++ b/src/world/SpatialWorld.ts
+@@ -170,7 +170,12 @@ export class SpatialWorld {
+           bucket = []
+           this.grid.set(k, bucket)
+         }
+-        bucket.push(col.id)
++        // Stable insertion order also after an animated collider re-enters
++        // an occupied cell. The normal append path is constant-time.
++        let index = bucket.length
++        while (index > 0 && bucket[index - 1] > col.id) index--
++        if (index === bucket.length) bucket.push(col.id)
++        else bucket.splice(index, 0, col.id)
+       }
+     }
+   }
+@@ -184,6 +189,25 @@ export class SpatialWorld {
+   updateAABB(id: number, minX: number, maxX: number, minZ: number, maxZ: number): void {
+     const c = this.colliders[id]
+     if (!c) return
++    if (c.minX === minX && c.maxX === maxX && c.minZ === minZ && c.maxZ === maxZ) return
++    if (!(minX <= maxX && minZ <= maxZ && Number.isFinite(maxX - minX) && Number.isFinite(maxZ - minZ))) return
++    const k = this.invCell
++    const x0 = Math.floor(c.minX * k), x1 = Math.floor(c.maxX * k)
++    const z0 = Math.floor(c.minZ * k), z1 = Math.floor(c.maxZ * k)
++    const moved = x0 !== Math.floor(minX * k) || x1 !== Math.floor(maxX * k)
++      || z0 !== Math.floor(minZ * k) || z1 !== Math.floor(maxZ * k)
++    if (moved) {
++      for (let x = x0; x <= x1; x++) {
++        for (let z = z0; z <= z1; z++) {
++          const key = this.cellKey(x, z)
++          const bucket = this.grid.get(key)
++          if (!bucket) continue
++          const i = bucket.indexOf(id)
++          if (i >= 0) bucket.splice(i, 1)
++          if (bucket.length === 0) this.grid.delete(key)
++        }
++      }
++    }
+     c.minX = minX
+     c.maxX = maxX
+     c.minZ = minZ
+@@ -192,6 +216,7 @@ export class SpatialWorld {
+     c.z = (minZ + maxZ) * 0.5
+     c.hw = (maxX - minX) * 0.5
+     c.hd = (maxZ - minZ) * 0.5
++    if (moved) this.insertIntoGrid(c)
+   }
+ 
+   /**
+diff --git a/test/body-camera.test.mjs b/test/body-camera.test.mjs
+new file mode 100644
+index 0000000..ae690fc
+--- /dev/null
++++ b/test/body-camera.test.mjs
+@@ -0,0 +1,298 @@
++import { test } from 'node:test'
++import assert from 'node:assert/strict'
++import { PerspectiveCamera, Vector3 } from 'three/webgpu'
++import {
++  BodyCamera,
++  BODY_CAMERA,
++  bodyCameraInput,
++  FirstPersonController,
++  CameraRig,
++  SpatialWorld,
++  SequencePlayer,
++  ViewModel,
++  FlashlightRig,
++} from '../dist/index.js'
++import { BodyCamera as MotionExport } from '../dist/motion/index.js'
++
++const close = (a, b, delta = 1e-6) => assert.ok(Math.abs(a - b) < delta, a + ' vs ' + b)
++const rates = [24, 30, 60, 90, 120, 144, 240]
++const idle = { forward: 0, right: 0, crouch: false, sprint: false, lookDx: 0, lookDy: 0 }
++function stage(hz = 60) {
++  const world = new SpatialWorld()
++  const camera = new PerspectiveCamera(74, 16 / 9, 0.025, 80)
++  const controller = new FirstPersonController(world, BODY_CAMERA)
++  const steps = []
++  const rig = new CameraRig(camera, {
++    onFootstep: (side, speed) => steps.push({ side, speed, at: controller.state.z }),
++  })
++  const body = new BodyCamera(controller, rig)
++  const forward = new Vector3()
++  const run = (seconds, keys = {}, signals = {}) => {
++    const frames = Math.max(1, Math.round(seconds * hz))
++    const input = { ...idle, ...keys }
++    for (let f = 0; f < frames; f++) body.update(seconds / frames, input, signals)
++    camera.getWorldDirection(forward)
++  }
++  return { camera, world, rig, body, steps, p: controller.state, run, forward }
++}
++
++test('BodyCamera is exported by both entrypoints; pointer and finger rates are independent', () => {
++  assert.equal(BodyCamera, MotionExport)
++  const phone = bodyCameraInput(390, 844)
++  const landscape = bodyCameraInput(844, 390)
++  close(phone.touch, landscape.touch)
++  close(phone.touch * 390, 2.7)
++  close(phone.mouse * 100, 0.215)
++  close(phone.drag * 100, 0.34)
++  assert.equal(phone.fov, 83)
++  assert.equal(landscape.fov, 74)
++  assert.equal(bodyCameraInput(200, 280).radius, 38)
++  assert.equal(bodyCameraInput(1920, 1080).radius, 78)
++})
++test('24 to 240 Hz: forward transition, braking distance and alternating contacts', () => {
++  for (const hz of rates) {
++    const { run, steps, p, body } = stage(hz)
++    run(1 / 6, { forward: 1 })
++    close(-p.vz, 1.2184922, 1e-5)
++    run(5 - 1 / 6, { forward: 1 })
++    close(-p.vz, 1.48)
++    close(-p.z, (5 - 1 / 10.4) * 1.48)
++    close(body.distance, -p.z)
++    const before = p.z
++    assert.equal(steps.length, 10)
++    steps.forEach(({ side }, i) => assert.equal(side, i % 2 ? 'right' : 'left'))
++    run(1)
++    close(before - p.z, 1.48 / 13.55, 1e-5)
++    assert.ok(!p.moving && body.speed < 0.001)
++  }
++})
++test('24 to 240 Hz: aim converges with no overshoot, pitch limit releases immediately', () => {
++  for (const hz of rates) {
++    const { run, p, body } = stage(hz)
++    run(1 / hz, { lookDx: 0.215, lookDy: -0.1075 })
++    close(p.yaw, -0.215 * (1 - Math.exp(-65 / hz)))
++    close(p.pitch, -p.yaw / 2)
++    run(0.5)
++    close(p.yaw, -0.215)
++    run(1 / hz, { lookDy: -24 })
++    run(0.5)
++    close(p.pitch, 1.41)
++    run(1 / hz, { lookDy: 0.1 })
++    assert.ok(p.pitch < 1.41)
++    body.stop()
++    const stop = p.pitch
++    run(0.43)
++    close(p.pitch, stop)
++  }
++})
++test('stance, sprint, diagonal normalization and slow posture have distinct stable paces', () => {
++  for (const hz of rates) {
++    const { run, p, body, rig, camera } = stage(hz)
++    run(2, { forward: 1, right: 1, sprint: true })
++    close(Math.hypot(p.vx, p.vz), 2.67)
++    assert.ok(body.exertion > 0.3 && rig.state.bobWeight > 1)
++    run(2, { forward: 1, crouch: true, sprint: true })
++    close(p.eyeHeight, 1.01)
++    close(-p.vz, 0.78)
++    assert.ok(!p.sprint)
++    close(camera.fov, 74)
++    run(2, { zoom: true })
++    close(camera.fov, 49.5, 0.002)
++    run(2)
++    close(p.eyeHeight, 1.58)
++  }
++})
++test('steady wall contact kills phantom motion and footfalls, eye stays clear through shake and slide', () => {
++  for (const hz of rates) {
++    const { run, p, body, rig, camera, world, steps } = stage(hz)
++    world.addBox({ x: 0, y: 1, z: -1.25, w: 12, h: 2, d: 0.1 })
++    run(2, { forward: 1 })
++    close(p.z, -0.945)
++    const n = steps.length
++    rig.addTrauma(1)
++    for (let i = 0; i < hz; i++) {
++      run(1 / hz, { forward: 1, sprint: true, crouch: true })
++      assert.ok(camera.position.z >= -0.94501)
++    }
++    assert.equal(steps.length, n)
++    assert.ok(body.speed < 0.0001)
++    run(1.25, { forward: 1, right: 1 })
++    assert.ok(p.x > 1 && steps.length > n && p.z >= -0.94501)
++    run(0.1, { forward: -1 })
++    assert.ok(p.z > -0.9)
++  }
++})
++test('reduced motion removes sway and impulses without removing steps, crouch, focus or aim', () => {
++  const { rig, run, steps, p, camera, body } = stage()
++  rig.tune.motionScale = 0
++  rig.punch(4, 3, 0, 8)
++  rig.jolt(0.2)
++  rig.addTrauma(1)
++  run(1 / 60, { right: 1, lookDx: 0.015 }, { stress: 1 })
++  close(camera.position.x, p.x)
++  close(camera.position.y, p.eyeHeight)
++  close(camera.position.z, p.z)
++  close(camera.fov, 74)
++  run(1.98, { right: 1, crouch: true }, { stress: 1 })
++  assert.ok(steps.length > 0)
++  close(camera.position.y, 1.01)
++  close(camera.quaternion.z, 0)
++  close(body.gait.eyeHeight, 1.01)
++})
++test('teleport clears accumulated motion and no residual aim is replayed on invalid deltas', () => {
++  const { rig, run, p, body, camera } = stage()
++  run(0.8, { right: 1, lookDx: 0.07 })
++  body.controller.restore([1, 2, -3, 1.5, 0.3])
++  body.reset()
++  for (const dt of [NaN, -1, Infinity, 0]) body.update(dt, { ...idle, lookDx: 3 })
++  body.pose(0)
++  assert.equal(body.distance, 0)
++  assert.equal(rig.state.footsteps, 0)
++  close(camera.position.x, 1)
++  close(camera.position.z, -3)
++  close(camera.position.y, 3.58)
++  run(0.22)
++  close(p.yaw, 1.5)
++})
++test('rig and sequence retain ownership of scripted kicks, roll, zoom and release', () => {
++  const { rig, body, camera } = stage()
++  rig.addTrauma(0.85)
++  rig.punch(-4, 0, 1, -3)
++  body.update(0.06, idle)
++  assert.ok(rig.state.trauma > 0.6 && camera.fov < 73)
++  const shot = new SequencePlayer(camera, { rig })
++  shot.play({
++    keys: [
++      { time: 0, pos: [0, 2, 1], lookAt: [0, 2, 0], fov: 34 },
++      { time: 1, pos: [1, 3, 1], lookAt: [1, 3, 0], fov: 36 },
++    ],
++    blendIn: 0.2,
++    blendOut: 0.2,
++  })
++  for (let k = 0; k < 36; k++) {
++    body.update(1 / 60, idle)
++    shot.update(1 / 60)
++  }
++  assert.ok(camera.fov < 37 && camera.position.y > 2)
++  shot.skip()
++  for (let k = 0; k < 66; k++) {
++    body.update(1 / 60, idle)
++    shot.update(1 / 60)
++  }
++  close(camera.fov, 74, 0.01)
++  assert.ok(!shot.isPlaying && Math.abs(camera.position.y - 1.58) < 0.012)
++})
++
++test('viewmodel reset cancels pending transitions and reproduces a fresh pose', () => {
++  const hand = new ViewModel()
++  hand.equip()
++  hand.useImpulse(2)
++  hand.update(0.08, { sprint: true, lookDx: 1, speed: 3, lookDy: 0.2 })
++  let late = false
++  hand.holster(() => {
++    late = true
++  })
++  hand.reset()
++  hand.update(0.1)
++  assert.equal(late, false)
++  assert.equal(hand.state, 'holstered')
++  assert.equal(hand.root.visible, false)
++  hand.reset(true)
++  assert.equal(hand.isReady, true)
++  assert.equal(hand.root.visible, true)
++  assert.equal(hand.pivot.position.distanceTo(hand.offset), 0)
++  assert.equal(hand.pivot.quaternion.w, 1)
++})
++
++test('off-axis lamp converges under camera roll and clears aim lag over cuts', () => {
++  const { camera } = stage()
++  const light = new FlashlightRig({ camera, sway: 0, on: true })
++  const pos = new Vector3()
++  const aim = new Vector3()
++  const world = new Vector3()
++  for (const angle of [-0.87, 0.23, 2.98]) {
++    camera.position.set(0.21, 1.2, -3.1)
++    camera.rotation.set(0.4, angle, -0.077, 'YXZ')
++    camera.localToWorld(pos.set(-0.2, -0.1, -0.421))
++    camera.localToWorld(aim.set(0, 0, -2.1))
++    light.resetAim()
++    light.update(0.016, 0.3, 0.8, pos, 2.1)
++    light.spot.getWorldPosition(world)
++    close(world.distanceTo(pos), 0)
++    light.spot.target.getWorldPosition(world)
++    close(world.sub(pos).normalize().distanceTo(aim.sub(pos).normalize()), 0)
++  }
++  light.dispose()
++})
++
++test('a close spawn and an expanding collider displace the body without launching the camera', () => {
++  for (const hz of rates) {
++    const { world, body, p, steps, run, camera } = stage(hz)
++    const box = world.addBox({ x: 0, z: -0.56, y: 0.75, w: 2, h: 1.5, d: 1 })
++    run(1 / hz)
++    close(p.z, 0.195)
++    close(p.vz, 0)
++    close(body.distance, 0)
++    run(0.5)
++    close(p.z, 0.195)
++    world.updateAABB(box, -1, 1, -1.06, 0.44)
++    run(1 / hz)
++    close(p.z, 0.695)
++    close(camera.position.z, 0.695)
++    run(1)
++    close(p.z, 0.695)
++    close(p.vz, 0)
++    close(body.speed, 0)
++    close(body.distance, 0)
++    assert.equal(steps.length, 0)
++    run(0.25, { right: 1 })
++    assert.ok(p.x > 0.2 && p.z <= 0.69501)
++    world.updateAABB(box, -1, 1, -1.06, 0.7)
++    run(1 / hz, { right: 1 })
++    assert.ok(Math.hypot(p.vx, p.vz) <= 1.481)
++    run(0.75, { right: 1 })
++    close(p.vz, 0)
++    close(p.z, 0.955, 0.003)
++    close(p.vx, 1.48, 0.002)
++  }
++})
++
++test('moving door updates the spatial grid for body clearance, sight and picking', () => {
++  const world = new SpatialWorld({ cell: 0.5 })
++  const id = world.addBox({ x: 0, y: 1, z: 0, w: 0.2, h: 2, d: 0.2 })
++  const out = new Int32Array(6)
++  for (let i = 0; i < 60; i++) {
++    const x = i % 2 === 0 ? 4 : -4
++    world.updateAABB(id, x - 0.1, x + 0.1, -0.1, 0.1)
++    assert.equal(world.query(x, 0, 0.12, 1, out), 1)
++    assert.equal(out[0], id)
++    assert.equal(world.query(-x, 0, 0.12, 1, out), 0)
++    assert.equal(world.lineOfSight({ x, y: 1, z: 0.65 }, { x, y: 1, z: -0.65 }, 1), false)
++    assert.equal(world.lineOfSight({ x: -x, y: 1, z: 0.65 }, { x: -x, y: 1, z: -0.65 }, 1), true)
++    const p = { x: x + 0.14, z: 0 }
++    assert.ok(world.resolveCircle(p, 0.23, 0.12, 1.58))
++    close(p.x, x + 0.33)
++  }
++})
++
++test('continuous pan at every frame rate conserves angle even with a simultaneous mouse flick', () => {
++  for (const hz of rates) {
++    const { p, body, run } = stage(hz)
++    for (let i = 0; i < hz / 2; i++) {
++      body.update(1 / hz, idle, { pan: { dx: 1.82 / hz, dy: -1.34 / hz } })
++    }
++    close(p.yaw, -0.88890205, 0.00012)
++    close(p.pitch, 0.65446635, 0.00012)
++    run(0.5)
++    close(p.yaw, -0.91)
++    close(p.pitch, 0.67)
++    body.update(1 / hz, { ...idle, lookDx: -0.343, lookDy: 0.1 }, { pan: { dx: 0.54 / hz, dy: 0.7 / hz } })
++    run(0.5)
++    close(p.yaw, -0.91 + 0.343 - 0.54 / hz)
++    close(p.pitch, 0.67 - 0.1 - 0.7 / hz)
++    for (let i = 0; i < hz; i++) body.update(1 / hz, idle, { pan: { dx: 0, dy: -2.2 / hz } })
++    close(p.pitch, 1.41)
++    body.update(1 / hz, idle, { pan: { dx: 0, dy: 0.5 / hz } })
++    assert.ok(p.pitch < 1.41)
++  }
++})
