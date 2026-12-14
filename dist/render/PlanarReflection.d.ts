@@ -12,7 +12,7 @@ export interface PlanarReflectionOptions {
     clearColor?: THREE.ColorRepresentation;
 }
 /**
- * WebGPU-safe horizontal planar floor reflection renderer (e.g. polished mall marble).
+ * WebGPU-safe horizontal planar floor reflection renderer (e.g. polished stone floors).
  * Automatically hides floor receiver meshes during the reflection pass so the reflection
  * texture is never bound as both color attachment and sampled texture simultaneously.
  */

@@ -112,7 +112,7 @@ export interface EscalatorSpec {
 }
 
 /**
- * Working instanced mall escalator: animated cycling steps, height query for FirstPersonController,
+ * Working instanced escalator: animated cycling steps, height query for FirstPersonController,
  * smooth player transport along the incline, and optional speed/direction reversal.
  */
 export class Escalator {

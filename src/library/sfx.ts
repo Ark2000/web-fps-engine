@@ -36,12 +36,7 @@ export type SfxPreset =
   | 'spark_arc'
   | 'room_tone'
   | 'distant_groan'
-  | 'pa_chime'
-  | 'mall_muzak'
-  | 'escalator_hum'
   | 'hvac_drone'
-  | 'shutter_slam'
-  | 'ride_melody'
 
 export interface SfxInfo {
   /** Nominal duration in seconds (loops: exact loop length). */
@@ -82,12 +77,7 @@ export const SFX_INFO: Readonly<Record<SfxPreset, SfxInfo>> = {
   spark_arc: { duration: 0.8, loop: false, variants: 3, bus: 'sfx', gain: 0.8, pitchJitter: 0.06 },
   room_tone: { duration: 4, loop: true, variants: 1, bus: 'ambience', gain: 0.3, pitchJitter: 0 },
   distant_groan: { duration: 3.2, loop: false, variants: 2, bus: 'ambience', gain: 0.7, pitchJitter: 0.05 },
-  pa_chime: { duration: 1.8, loop: false, variants: 1, bus: 'sfx', gain: 0.75, pitchJitter: 0.005 },
-  mall_muzak: { duration: 8, loop: true, variants: 1, bus: 'ambience', gain: 0.28, pitchJitter: 0 },
-  escalator_hum: { duration: 2, loop: true, variants: 1, bus: 'ambience', gain: 0.42, pitchJitter: 0 },
   hvac_drone: { duration: 2, loop: true, variants: 1, bus: 'ambience', gain: 0.38, pitchJitter: 0 },
-  shutter_slam: { duration: 0.85, loop: false, variants: 2, bus: 'sfx', gain: 0.95, pitchJitter: 0.04 },
-  ride_melody: { duration: 4, loop: true, variants: 1, bus: 'ambience', gain: 0.35, pitchJitter: 0 },
 }
 
 export const SFX_PRESETS: readonly SfxPreset[] = Object.keys(SFX_INFO) as SfxPreset[]
@@ -610,151 +600,6 @@ const SYNTHS: Record<SfxPreset, Synth> = {
     }
     onePoleLowpass(out, 1400, sr)
   },
-  pa_chime(c) {
-    // Classic 4-note Asian shopping mall broadcast chime: C5 -> E5 -> G5 -> C6 bell-marimba harmonics.
-    const { sr, out } = c
-    const notes = [523.25, 659.25, 783.99, 1046.5]
-    const starts = [0.02, 0.34, 0.66, 0.98]
-    const decays = [0.64, 0.64, 0.68, 0.82]
-    for (let k = 0; k < notes.length; k++) {
-      const f = notes[k]
-      const t0 = starts[k]
-      const dec = decays[k]
-      mode(c, t0, f, dec, 0.46, 0.004)
-      mode(c, t0, f * 1.0022, dec * 0.95, 0.14, 0.005)
-      mode(c, t0, f * 2.0, dec * 0.48, 0.13, 0.003)
-      mode(c, t0, f * 3.98, 0.13, 0.045, 0.001)
-      // Gentle felt mallet strike transient.
-      noise(c, t0, 0.012, 0.07, 2200, 1.5, 'bp', 0.0005, 0.006)
-    }
-    // Subtle concourse PA speaker echoes & warmth.
-    const taps: [number, number][] = [
-      [0.043, 0.18],
-      [0.081, 0.12],
-      [0.127, 0.08],
-    ]
-    for (const [tap, gain] of taps) {
-      const d = Math.floor(tap * sr)
-      for (let i = out.length - 1; i >= d; i--) out[i] += out[i - d] * gain
-    }
-    onePoleLowpass(out, 4600, sr)
-  },
-  mall_muzak(c) {
-    // Seamless 8 s loop of muffled 2008 smooth-jazz / elevator electric piano + warm pad (Cmaj7 -> Am7 -> Dm7 -> G7).
-    const { sr, out } = c
-    const chords: number[][] = [
-      [130.81, 261.63, 329.63, 392.0, 493.88], // Cmaj7
-      [110.0, 220.0, 261.63, 329.63, 392.0], // Am7
-      [146.83, 293.66, 349.23, 440.0, 523.25], // Dm7
-      [98.0, 196.0, 246.94, 293.66, 349.23], // G7
-    ]
-    const melody: [number, number][] = [
-      [0.02, 659.25],
-      [1.02, 783.99],
-      [1.52, 659.25],
-      [2.02, 523.25],
-      [3.02, 659.25],
-      [4.02, 698.46],
-      [5.02, 880.0],
-      [5.52, 698.46],
-      [6.02, 783.99],
-      [7.02, 587.33],
-    ]
-    // Deterministic phase-aligned Rhodes tone helper (for seamless bar 0 <-> bar 4 crossfade).
-    const epTone = (t0: number, freq: number, dur: number, amp: number, tine = 0.08): void => {
-      const start = Math.floor(t0 * sr)
-      const len = Math.min(out.length - start, Math.ceil(dur * sr))
-      if (len <= 0) return
-      const att = Math.max(1, 0.022 * sr)
-      const k1 = Math.log(200) / (dur * sr)
-      const k2 = Math.log(1000) / (Math.min(0.28, dur * 0.4) * sr)
-      for (let i = 0; i < len; i++) {
-        const lt = i / sr
-        const env = Math.min(1, i / att) * Math.exp(-k1 * i)
-        const tineEnv = Math.min(1, i / (0.004 * sr)) * Math.exp(-k2 * i)
-        const trem = 0.92 + 0.08 * Math.sin(TAU * 2.0 * lt)
-        const w =
-          Math.sin(TAU * freq * lt) +
-          0.22 * Math.sin(TAU * freq * 2 * lt) * Math.exp(-k1 * 1.4 * i) +
-          tine * Math.sin(TAU * freq * 3.0 * lt) * tineEnv
-        out[start + i] += w * env * trem * amp
-      }
-    }
-    // Render 4 bars + bar 4 repeat of bar 0 so the xfade tail wraps smoothly into bar 0.
-    for (let bar = 0; bar < 5; bar++) {
-      const chord = chords[bar % 4]
-      const tBar = bar * 2.0
-      for (let v = 0; v < chord.length; v++) {
-        const f = chord[v]
-        const amp = v === 0 ? 0.16 : 0.11
-        epTone(tBar + 0.02, f, 1.95, amp, v === 0 ? 0.02 : 0.07)
-        if (v > 0) epTone(tBar + 1.02, f, 0.98, amp * 0.55, 0.04)
-      }
-      // Warm sustained pad swell underneath each bar.
-      const pStart = Math.floor(tBar * sr)
-      const pLen = Math.min(out.length - pStart, Math.ceil(2.05 * sr))
-      for (let i = 0; i < pLen; i++) {
-        const lt = i / sr
-        const env = Math.sin(Math.PI * Math.min(1, lt / 2.05)) ** 1.15
-        const pad =
-          Math.sin(TAU * chord[1] * lt) * 0.45 +
-          Math.sin(TAU * chord[2] * lt) * 0.35 +
-          Math.sin(TAU * chord[3] * lt) * 0.3 +
-          Math.sin(TAU * chord[1] * 1.003 * lt) * 0.2
-        out[pStart + i] += pad * env * 0.075
-      }
-    }
-    for (const [mt, mf] of melody) epTone(mt, mf, 0.92, 0.12, 0.11)
-    // Repeat opening melody note at t = 8.02 for xfade alignment.
-    epTone(8.02, melody[0][1], 0.92, 0.12, 0.11)
-    // Distant mall ceiling-speaker coloration: soft low-pass + faint speaker air + gentle concourse smear.
-    const air = new Svf(sr, 950, 0.8)
-    for (let i = 0; i < out.length; i++) {
-      air.run(c.rnd() * 2 - 1)
-      out[i] += air.bp * 0.008
-    }
-    const d1 = Math.floor(0.055 * sr)
-    for (let i = out.length - 1; i >= d1; i--) out[i] += out[i - d1] * 0.22
-    onePoleLowpass(out, 1550, sr)
-    dcBlock(out)
-  },
-  escalator_hum(c) {
-    // Seamless 2 s loop: geared motor hum + chain rolling rumble + rhythmic metal step comb-plate clicks.
-    const { sr, out } = c
-    const partials: [number, number][] = [
-      [42, 0.45],
-      [50, 0.35],
-      [84, 0.32],
-      [100, 0.55],
-      [126, 0.18],
-      [150, 0.22],
-      [200, 0.12],
-      [252, 0.08],
-    ]
-    const track = new Svf(sr, 240, 1.1)
-    const chain = new Svf(sr, 980, 1.4)
-    for (let i = 0; i < out.length; i++) {
-      const t = i / sr
-      const wobble = 0.9 + 0.1 * Math.sin(TAU * 0.5 * t)
-      let hum = 0
-      for (let k = 0; k < partials.length; k++) hum += Math.sin(TAU * partials[k][0] * t + k * 0.5) * partials[k][1]
-      const w = c.rnd() * 2 - 1
-      track.run(w)
-      chain.run(w)
-      out[i] = hum * wobble * 0.24 + track.bp * 0.22 + chain.bp * 0.09
-    }
-    // Rhythmic metal step comb-plate clicks every 0.50 s (includes wrapped click at 2.12 s for seamless xfade).
-    for (let k = 0; k < 5; k++) {
-      const tClick = 0.12 + k * 0.5
-      if (tClick * sr >= out.length) break
-      click(c, tClick, 1420, 3250, 0.26, 0.016)
-      mode(c, tClick, 315, 0.07, 0.13, 0.0005)
-      mode(c, tClick, 690, 0.05, 0.09, 0.0005)
-      noise(c, tClick, 0.03, 0.14, 1850, 1.2, 'bp', 0.0004, 0.02)
-    }
-    drive(out, 1.25)
-    dcBlock(out)
-  },
   hvac_drone(c) {
     // Seamless 2 s loop: deep commercial air-handling rumble (filtered pink/brown noise + 60/120 Hz duct resonance).
     const { sr, out } = c
@@ -783,97 +628,11 @@ const SYNTHS: Record<SfxPreset, Synth> = {
     }
     dcBlock(out)
   },
-  shutter_slam(c) {
-    // Heavy corrugated steel shop shutter rolling down metal guide tracks and slamming shut with metallic rattle.
-    let t = 0.006
-    while (t < 0.335) {
-      const p = t / 0.34
-      click(c, t, 1700 + c.rnd() * 480, 3800 + c.rnd() * 750, 0.2 + p * 0.34, 0.015)
-      mode(c, t, 250 + c.rnd() * 95, 0.045, 0.09 + p * 0.13, 0.0004)
-      t += 0.026 - p * 0.016 + c.rnd() * 0.003
-    }
-    // Continuous corrugated track scrape & roller drum rumble before impact.
-    noise(c, 0.002, 0.35, 0.38, 1650, 1.1, 'bp', 0.03, 0.32)
-    noise(c, 0.02, 0.33, 0.22, 3300, 1.4, 'bp', 0.05, 0.28)
-    noise(c, 0.0, 0.36, 0.34, 160, 0.7, 'lp', 0.04, 0.32)
-    // Heavy bottom slam impact at 0.34 s.
-    const slam = 0.34
-    weight(c, slam, 58, 1.0, 0.24)
-    noise(c, slam, 0.065, 0.85, 1350, 0.65, 'bp', 0.0003, 0.042)
-    const sheet = [148, 236, 389, 615, 950, 1520, 2340]
-    for (let i = 0; i < sheet.length; i++) {
-      mode(c, slam + 0.001, sheet[i] * (1 + (c.rnd() - 0.5) * 0.02), 0.42 - i * 0.04, 0.24 / Math.sqrt(i + 1))
-    }
-    // Secondary bounce & loose corrugated slat settle rattle.
-    const bounces = [0.405, 0.465, 0.535, 0.62, 0.7]
-    for (let i = 0; i < bounces.length; i++) {
-      const amp = 0.42 * Math.pow(0.62, i)
-      click(c, bounces[i], 1950 + c.rnd() * 450, 4200 + c.rnd() * 600, amp, 0.022)
-      mode(c, bounces[i], 480 + c.rnd() * 140, 0.09, amp * 0.26)
-      noise(c, bounces[i], 0.035, amp * 0.35, 2400, 1.3, 'bp', 0.0005, 0.022)
-    }
-  },
-  ride_melody(c) {
-    // Seamless 4 s loop: slightly detuned tinny coin-op children's ride music-box melody (playful yet uncanny).
-    const { sr, out } = c
-    const notes = [
-      659.25, 783.99, 1046.5, 987.77, 880.0, 783.99, 659.25, 587.33,
-      523.25, 659.25, 783.99, 739.99, 783.99, 659.25, 587.33, 493.88,
-    ]
-    const bass = [261.63, 220.0, 174.61, 196.0]
-    // Deterministic per-step micro-detune for aging coin-op IC / warped music-box comb.
-    const detune = [
-      1.004, 0.995, 1.008, 0.992, 1.006, 0.997, 1.003, 0.994,
-      1.005, 0.993, 1.009, 0.989, 1.004, 0.996, 1.007, 0.991,
-    ]
-    const pluck = (t0: number, freq: number, dur: number, amp: number, isBass = false): void => {
-      const start = Math.floor(t0 * sr)
-      const len = Math.min(out.length - start, Math.ceil(dur * sr))
-      if (len <= 0) return
-      const att = Math.max(1, 0.003 * sr)
-      const k1 = Math.log(400) / (dur * sr)
-      const k2 = Math.log(1000) / (Math.min(0.08, dur * 0.35) * sr)
-      let ph = 0
-      for (let i = 0; i < len; i++) {
-        const gt = (start + i) / sr
-        // Slow periodic wow/flutter (integer cycles over 4.0 s: 2 and 5 cycles).
-        const wow = 1 + 0.0085 * Math.sin(TAU * 0.5 * gt) + 0.004 * Math.sin(TAU * 1.25 * gt)
-        ph += (TAU * freq * wow) / sr
-        const env = Math.min(1, i / att) * Math.exp(-k1 * i)
-        const pingEnv = Math.min(1, i / (0.001 * sr)) * Math.exp(-k2 * i)
-        const s = isBass
-          ? Math.sin(ph) + 0.25 * Math.sin(3 * ph) * 0.6
-          : Math.sin(ph) + 0.24 * Math.sin(2 * ph) + 0.14 * Math.sin(3 * ph) + 0.22 * Math.sin(2.76 * ph) * pingEnv + 0.1 * Math.sin(5.4 * ph) * pingEnv
-        out[start + i] += s * env * amp
-      }
-    }
-    // 16 steps over 4.0 s + step 16 repeating step 0 at t = 4.03 s for seamless xfade.
-    for (let step = 0; step <= 16; step++) {
-      const idx = step % 16
-      const t0 = step * 0.25 + 0.03
-      if (t0 * sr >= out.length) break
-      pluck(t0, notes[idx] * detune[idx], 0.44, 0.34, false)
-      if (idx % 4 === 0) pluck(t0, bass[idx / 4] * (1 + (detune[idx] - 1) * 0.7), 0.72, 0.16, true)
-    }
-    // Tiny coin-op motor/speaker whir + cheap plastic speaker EQ (tinny bandpass).
-    const hp = new Svf(sr, 420, 0.75)
-    const peak = new Svf(sr, 2150, 2.2)
-    const lp = new Svf(sr, 5000, 0.75)
-    for (let i = 0; i < out.length; i++) {
-      const t = i / sr
-      const whir = Math.sin(TAU * 100 * t) * 0.012 + (c.rnd() * 2 - 1) * 0.008
-      hp.run(out[i] + whir)
-      peak.run(hp.hp)
-      lp.run(hp.hp * 0.72 + peak.bp * 0.55)
-      out[i] = lp.lp
-    }
-    dcBlock(out)
-  },
 }
 
 /**
  * Pure deterministic synthesis of one preset variant. Mono, peak-normalized into [-1, 1], finite, non-silent.
- * Loops (`transformer_hum`, `room_tone`, `mall_muzak`, `escalator_hum`, `hvac_drone`, `ride_melody`) are
+ * Loops (`transformer_hum`, `room_tone`, `hvac_drone`) are
  * exactly `duration × sampleRate` samples and wrap seamlessly.
  */
 export function generateSfxSamples(preset: SfxPreset, sampleRate = 48000, variant = 0): Float32Array<ArrayBuffer> {

@@ -53,7 +53,7 @@ import {
   generateSfxSamples,
   materialInfo,
   meterUVs
-} from "./chunk-RJLFJN5U.js";
+} from "./chunk-AJL3PPNK.js";
 import {
   SceneBuilder,
   applyWorldUVs,

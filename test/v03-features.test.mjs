@@ -168,28 +168,20 @@ test('ObservationWatcher fires onUnwatched only after entity was seen and then l
   assert.equal(shifts, 1)
 })
 
-test('v0.3.0 mall procedural materials and SFX presets are registered and valid', () => {
-  const mallMats = ['polished_marble', 'terrazzo_floor', 'shutter_metal', 'mall_wood', 'cinema_carpet', 'parking_concrete']
-  for (const name of mallMats) assert.ok(MATERIAL_NAMES.includes(name), `missing material ${name}`)
-  const lib = createMaterialLibrary(2008, { size: 32 })
-  for (const name of mallMats) {
-    const mat = lib.get(name)
-    assert.ok(mat.isNodeMaterial, `${name} should be a NodeMaterial`)
+test('mall-themed materials and SFX presets are no longer shipped', () => {
+  for (const name of ['polished_marble', 'terrazzo_floor', 'shutter_metal', 'mall_wood', 'cinema_carpet', 'parking_concrete']) {
+    assert.ok(!MATERIAL_NAMES.includes(name), `material ${name} should be removed`)
+  }
+  for (const name of ['pa_chime', 'mall_muzak', 'escalator_hum', 'shutter_slam', 'ride_melody']) {
+    assert.ok(!SFX_PRESETS.includes(name), `sfx ${name} should be removed`)
   }
   assert.ok(footstepPresetFor('carpet'))
-  lib.dispose()
-
-  const mallSfx = ['pa_chime', 'mall_muzak', 'escalator_hum', 'hvac_drone', 'shutter_slam', 'ride_melody']
-  for (const name of mallSfx) {
-    assert.ok(SFX_PRESETS.includes(name), `missing sfx ${name}`)
-    const buf = generateSfxSamples(name, 22050, 0)
-    assert.ok(buf.length > 1000, `${name} should be non-empty`)
-    let peak = 0
-    for (let i = 0; i < buf.length; i++) {
-      assert.ok(Number.isFinite(buf[i]))
-      const a = Math.abs(buf[i])
-      if (a > peak) peak = a
-    }
-    assert.ok(peak > 0.01 && peak <= 1.001, `${name} peak ${peak} out of range`)
+  const buf = generateSfxSamples('hvac_drone', 22050, 0)
+  assert.ok(buf.length > 1000)
+  let peak = 0
+  for (let i = 0; i < buf.length; i++) {
+    assert.ok(Number.isFinite(buf[i]))
+    peak = Math.max(peak, Math.abs(buf[i]))
   }
+  assert.ok(peak > 0.01 && peak <= 1.001, `hvac_drone peak ${peak} out of range`)
 })
