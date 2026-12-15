@@ -1,3 +1,9 @@
+import {
+  formatPerf,
+  quickPerf,
+  sampleFrames
+} from "../chunk-GVY6SYA6.js";
+
 // src/qa/probe.ts
 var TEST = typeof __TEST__ !== "undefined" && __TEST__;
 function installProbe(ctx) {
@@ -61,6 +67,9 @@ function probeReady() {
   if (typeof performance !== "undefined" && typeof performance.mark === "function") performance.mark("wfe:ready");
 }
 export {
+  formatPerf,
   installProbe,
-  probeReady
+  probeReady,
+  quickPerf,
+  sampleFrames
 };

@@ -52,3 +52,5 @@ export interface WfeProbe {
 export declare function installProbe(ctx: ProbeContext): WfeProbe | undefined;
 /** Mark the game as interactive (no-op outside test builds). */
 export declare function probeReady(): void;
+export { quickPerf, sampleFrames, formatPerf } from './perf';
+export type { PerfScenario, PerfBudget, PerfOptions, PerfSample, PerfIssue, PerfReport } from './perf';

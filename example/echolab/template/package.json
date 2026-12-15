@@ -15,7 +15,8 @@
     "format": "prettier --write src/*.js src/style.css scripts/*.mjs test/*.mjs",
     "check:engine": "node scripts/engine-check.mjs",
     "check:cpu": "node scripts/qa.mjs --cpu",
-    "check:logic": "node scripts/qa.mjs --logic"
+    "check:logic": "node scripts/qa.mjs --logic",
+    "perf": "node scripts/perf-quick.mjs"
   },
   "dependencies": {
     "three": "0.187.0",

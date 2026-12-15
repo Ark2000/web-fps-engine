@@ -58,6 +58,7 @@
     "docs/CAMERA-TRANSITION.md",
     "docs/VIEW-LIGHT.md",
     "docs/AUTO-EXPOSURE.md",
+    "docs/QUICK-PERF.md",
     "LICENSE"
   ],
   "scripts": {

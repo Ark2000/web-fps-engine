@@ -1,4 +1,5 @@
 import { CanvasSurface, SystemUI } from 'web-fps-engine/ui'
+import { quickPerf, formatPerf } from 'web-fps-engine/qa'
 import { createOptics } from './optics.js'
 import { mediaReady } from './art.js'
 import { MobilePass } from './mobile-pass.js'
@@ -155,7 +156,10 @@ async function start() {
   loading('正在接通监听设备', 0.56)
   await new Promise(requestAnimationFrame)
   game = new Game(o)
-  if (__QA__) window.qa = game
+  if (__QA__) {
+    window.qa = game
+    window.wfePerf = { quickPerf, formatPerf }
+  }
   game.place(game.s.pose)
   game.lab.update(0.017, 0, game)
   // Compile the reflection and grade passes before accepting input. Only

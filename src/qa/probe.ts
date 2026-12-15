@@ -108,3 +108,6 @@ export function probeReady(): void {
   if (g.__wfe) g.__wfe.ready = true
   if (typeof performance !== 'undefined' && typeof performance.mark === 'function') performance.mark('wfe:ready')
 }
+
+export { quickPerf, sampleFrames, formatPerf } from './perf'
+export type { PerfScenario, PerfBudget, PerfOptions, PerfSample, PerfIssue, PerfReport } from './perf'

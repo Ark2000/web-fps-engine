@@ -1,4 +1,9 @@
 import {
+  formatPerf,
+  quickPerf,
+  sampleFrames
+} from "./chunk-GVY6SYA6.js";
+import {
   EntityBus,
   SceneBuilder,
   SeamlessLoopSystem,
@@ -4871,6 +4876,7 @@ export {
   filmGrain,
   fitText,
   footstepPresetFor,
+  formatPerf,
   generateSfxSamples,
   gripReach,
   guessMime,
@@ -4890,7 +4896,9 @@ export {
   planarReflectionNode,
   probeCaps,
   projectTrack,
+  quickPerf,
   resolveLightStyle,
+  sampleFrames,
   sampleLightStyle,
   scratch,
   triangularDither,
