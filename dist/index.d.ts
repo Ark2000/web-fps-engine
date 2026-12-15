@@ -11,7 +11,6 @@ export { AutoExposure, measureLuminance, type AutoExposureOptions, type AutoExpo
 export { DynamicResolution, type DynamicResolutionOptions } from './render/DynamicResolution';
 export { FastBloomNode, fastBloom, type FastBloomOptions } from './render/FastBloomNode';
 export { PlanarReflection, planarReflectionNode, type PlanarReflectionOptions, type ReflectionNodeOptions, } from './render/PlanarReflection';
-export { LiveMonitor, PoseHistory, createMonitorMaterial, type LiveMonitorOptions, type PoseSample, type MonitorMaterialOptions, } from './render/LiveMonitor';
 export { InstancePool, type InstancePoolOptions, type InstanceHandle } from './render/InstancePool';
 export { ParticlePool, type ParticlePoolOptions } from './render/Particles';
 export { acesFilm, linearToSrgb, hash12, triangularDither, filmGrain, vignette, wfeOpticalGrade, buildDefaultGradeNode, } from './render/chunks/tsl';

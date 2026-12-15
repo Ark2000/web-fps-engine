@@ -52,7 +52,7 @@ export interface SfxPlayOptions {
     /** Context time to start at. */
     when?: number;
 }
-/** Anything that can play named SFX (prefabs & interaction feedback accept this). */
+/** Anything that can play named SFX. */
 export interface SfxSink {
     play(name: SfxPreset, o?: SfxPlayOptions): unknown;
 }

@@ -32,14 +32,6 @@ export {
   type PlanarReflectionOptions,
   type ReflectionNodeOptions,
 } from './render/PlanarReflection'
-export {
-  LiveMonitor,
-  PoseHistory,
-  createMonitorMaterial,
-  type LiveMonitorOptions,
-  type PoseSample,
-  type MonitorMaterialOptions,
-} from './render/LiveMonitor'
 export { InstancePool, type InstancePoolOptions, type InstanceHandle } from './render/InstancePool'
 export { ParticlePool, type ParticlePoolOptions } from './render/Particles'
 export {

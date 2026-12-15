@@ -11,7 +11,7 @@ import type { EntityBus } from './EntityBus'
 
 export type Vec3Tuple = readonly [number, number, number]
 
-/** Anything that can hand out materials by name (e.g. `createMaterialLibrary()`). */
+/** Anything that can hand out materials by name. */
 export interface MaterialSource {
   get(name: string): THREE.Material
 }

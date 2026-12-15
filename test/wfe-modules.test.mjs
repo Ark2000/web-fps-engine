@@ -93,12 +93,17 @@ test('EntityBus: immediate, delayed, once, tag selectors, listeners and serializ
   assert.deepEqual(bus.resolve('door*').sort(), ['door_a', 'door_b'])
 })
 
-test('SceneBuilder: rooms with doorways, library materials as MaterialSource, surfaces and triggers', () => {
+test('SceneBuilder: rooms with doorways, custom MaterialSource, surfaces and triggers', () => {
   const scene = new THREE.Scene()
   const world = new W.SpatialWorld()
   const bus = new W.EntityBus()
-  const lib = W.createMaterialLibrary(3, { size: 16 })
-  const sb = new W.SceneBuilder({ scene, world, bus, materials: lib })
+  const materials = new Map()
+  for (const surface of ['tile', 'plaster', 'concrete']) {
+    const material = new THREE.MeshStandardMaterial()
+    material.userData.surface = surface
+    materials.set(surface, material)
+  }
+  const sb = new W.SceneBuilder({ scene, world, bus, materials })
   const room = sb.addRoom({
     id: 'lab',
     x: 0,
@@ -106,8 +111,8 @@ test('SceneBuilder: rooms with doorways, library materials as MaterialSource, su
     w: 6,
     d: 6,
     h: 3,
-    floorMaterial: 'ceramic_tile',
-    wallMaterial: 'plaster_aged',
+    floorMaterial: 'tile',
+    wallMaterial: 'plaster',
     ceilingMaterial: 'concrete',
     doors: [{ wall: 'north', width: 1.2 }],
     zone: true,
@@ -115,7 +120,7 @@ test('SceneBuilder: rooms with doorways, library materials as MaterialSource, su
   assert.ok(room.brushes.length >= 6)
   assert.equal(room.openings.length, 1)
   assert.equal(sb.querySurface(0.5, 0.05, 0.5), 'tile')
-  assert.equal(room.brushes.find((b) => b.id === 'lab:floor').mesh.material, lib.get('ceramic_tile'))
+  assert.equal(room.brushes.find((b) => b.id === 'lab:floor').mesh.material, materials.get('tile'))
   const uv = room.brushes[0].mesh.geometry.getAttribute('uv')
   assert.ok(uv && uv.count > 0)
 
@@ -127,7 +132,7 @@ test('SceneBuilder: rooms with doorways, library materials as MaterialSource, su
   assert.equal(entered, 1)
   assert.equal(sb.currentZone?.id, 'lab')
   sb.dispose()
-  lib.dispose()
+  for (const material of materials.values()) material.dispose()
 })
 
 // ================================================================================================= lighting
@@ -304,74 +309,6 @@ test('InteractionSystem: hover, missing-item denial, hold-to-use and OnUse outpu
 
 // ================================================================================================= library
 
-test('materials: 12 TSL PBR materials with surfaces, signature nodes and DataTexture fallback', () => {
-  assert.equal(typeof globalThis.document, 'undefined', 'headless')
-  const lib = W.createMaterialLibrary(42, { size: 32 })
-  const expected = [
-    'concrete',
-    'concrete_grime',
-    'plaster_aged',
-    'ceramic_tile',
-    'rusted_steel',
-    'brushed_metal',
-    'hazard_stripe',
-    'aged_wood',
-    'asphalt_wet',
-    'industrial_glass',
-    'emissive_tube',
-    'cardboard_paper',
-  ]
-  assert.deepEqual([...lib.names], expected)
-  for (const name of expected) {
-    const m = lib.get(name)
-    assert.ok(m.isMeshStandardNodeMaterial, `${name} is a node material`)
-    assert.equal(typeof m.userData.surface, 'string')
-    assert.ok(m.userData.wfeSignature, `${name} carries the WFE signature`)
-    assert.ok(m.colorNode && m.roughnessNode, `${name} has TSL color/roughness nodes`)
-    assert.ok(m.map instanceof THREE.DataTexture, `${name} falls back to DataTexture headless`)
-    assert.ok(m.normalMap && m.roughnessMap && m.metalnessMap)
-    assert.equal(m.map.wrapS, THREE.RepeatWrapping)
-  }
-  assert.equal(lib.get('ceramic_tile').userData.surface, 'tile')
-  assert.equal(lib.get('rusted_steel').userData.surface, 'metal')
-  assert.equal(lib.get('aged_wood').userData.surface, 'wood')
-  assert.ok(lib.get('industrial_glass').transparent)
-  assert.ok(lib.get('emissive_tube').emissiveIntensity > 1)
-  assert.throws(() => lib.get('marble'))
-  // Weathering uniforms are shared, live-tunable TSL uniforms.
-  assert.equal(lib.weathering.height.value, 0.45)
-  lib.weathering.height.value = 0.6
-  assert.equal(lib.weathering.height.value, 0.6)
-  // Instances share textures but not emissive state.
-  const inst = lib.instance('emissive_tube', { emissiveIntensity: 0.5 })
-  assert.notEqual(inst, lib.get('emissive_tube'))
-  assert.equal(inst.map, lib.get('emissive_tube').map)
-  assert.equal(inst.emissiveIntensity, 0.5)
-  lib.dispose()
-})
-
-test('materials: procedural pixels are deterministic, seeded, tileable-sized and in range', () => {
-  for (const name of W.MATERIAL_NAMES) {
-    const a = W.generateMaterialPixels(name, 32, 9)
-    const b = W.generateMaterialPixels(name, 32, 9)
-    assert.deepEqual(a.albedo, b.albedo, `${name} deterministic`)
-    assert.equal(a.albedo.length, 32 * 32 * 4)
-    // Not a flat color.
-    let min = 255
-    let max = 0
-    for (let i = 0; i < a.albedo.length; i += 4) {
-      min = Math.min(min, a.albedo[i + 1])
-      max = Math.max(max, a.albedo[i + 1])
-    }
-    assert.ok(max - min >= 3, `${name} has visible variation (${min}..${max})`)
-    // Normals point outward (blue channel > 0.5).
-    for (let i = 0; i < a.normal.length; i += 4) assert.ok(a.normal[i + 2] >= 127)
-  }
-  const s1 = W.generateMaterialPixels('concrete', 32, 1)
-  const s2 = W.generateMaterialPixels('concrete', 32, 2)
-  assert.notDeepEqual(s1.albedo, s2.albedo, 'seed changes the pattern')
-})
-
 test('sfx: every preset & variant is finite, bounded [-1,1], non-silent and deterministic', () => {
   const sr = 22050
   assert.equal(W.SFX_PRESETS.length, 21)
@@ -418,9 +355,9 @@ test('sfx: loops are exact-length and wrap seamlessly; surface mapping covers ma
   assert.equal(W.footstepPresetFor('plaster'), 'footstep_concrete')
   assert.equal(W.footstepPresetFor('asphalt'), 'footstep_water')
   assert.equal(W.footstepPresetFor(undefined), 'footstep_concrete')
-  const lib = W.createMaterialLibrary(1, { size: 8 })
-  for (const n of lib.names) assert.ok(W.SFX_PRESETS.includes(W.footstepPresetFor(lib.surfaceOf(n))))
-  lib.dispose()
+  for (const tag of ['plaster', 'asphalt', 'glass', 'cardboard']) {
+    assert.ok(W.SFX_PRESETS.includes(W.footstepPresetFor(tag)))
+  }
 })
 
 test('SoundLibrary: caches buffers, rotates variants and routes through an AudioEngine', () => {
@@ -457,109 +394,4 @@ test('SoundLibrary: caches buffers, rotates variants and routes through an Audio
   sl.loop('hum', 'transformer_hum', { at: { x: 0, y: 3, z: 0 } })
   assert.equal(loops[0].o.bus, 'ambience')
   for (const p of plays) assert.ok(p.o.rate > 0.9 && p.o.rate < 1.1)
-})
-
-test('prefabs: doors, light fixtures, switches and all props wire into world, bus, interactions & rig', () => {
-  const scene = new THREE.Scene()
-  const world = new W.SpatialWorld()
-  const bus = new W.EntityBus()
-  const inventory = new W.Inventory()
-  const interactions = new W.InteractionSystem({ world, bus, inventory, cooldown: 0 })
-  const lights = new W.LightRig({ maxActiveLights: 4 })
-  const sounds = fakeSounds()
-  const materials = W.createMaterialLibrary(5, { size: 16 })
-  const kit = new W.PrefabKit({ materials, parent: scene, world, bus, interactions, inventory, lights, sounds })
-  const step = (n = 1, dt = 1 / 60) => {
-    for (let i = 0; i < n; i++) {
-      kit.update(dt)
-      bus.update(dt)
-    }
-  }
-
-  // --- door: locked by keycard, unlocked by a picked-up keycard prop -------------------------------------
-  let slams = 0
-  const door = kit.door({ id: 'door_lab', x: 0, z: -3, requiresItem: 'keycard', onSlam: () => slams++ })
-  assert.ok(door.leafCollider >= 0 && world.colliders[door.leafCollider].enabled)
-  assert.equal(world.colliders[door.leafCollider].tag, 'metal')
-  const eye = { x: 0, y: 1.6, z: -1.2 }
-  const toDoor = lookAtDir(eye, interactions.get('door_lab').use)
-  interactions.update(1 / 60, eye, toDoor, false)
-  assert.equal(interactions.hovered?.id, 'door_lab')
-  interactions.update(1 / 60, eye, toDoor, true)
-  assert.ok(sounds.played.some((s) => s.name === 'ui_locked'), 'locked feedback is the detent thud')
-  assert.ok(!door.isOpen)
-
-  const card = kit.prop('keycard', { id: 'card1', x: 2, y: 0.8, z: 0 })
-  assert.ok(card.interactive)
-  bus.input('card1', 'Collect')
-  assert.ok(inventory.has('keycard'))
-  assert.ok(card.state.collected && !card.group.visible)
-  assert.ok(sounds.played.some((s) => s.name === 'ui_pickup'))
-
-  let fullyOpen = 0
-  bus.on('door_lab', 'OnFullyOpen', () => fullyOpen++)
-  interactions.update(1 / 60, eye, toDoor, false)
-  interactions.update(1 / 60, eye, toDoor, true)
-  assert.ok(door.isOpen, 'keycard opens the door')
-  step(180)
-  assert.equal(fullyOpen, 1)
-  assert.ok(!world.colliders[door.leafCollider].enabled, 'open leaf no longer blocks')
-  assert.ok(Math.abs(door.pivot.rotation.y) > 1)
-  bus.input('door_lab', 'Close')
-  step(240)
-  assert.ok(world.colliders[door.leafCollider].enabled, 'closed leaf blocks again')
-  assert.ok(slams >= 1 && sounds.played.some((s) => s.name === 'door_metal_slam'), 'weighted slam')
-
-  // --- light fixtures + switch wired by tag ------------------------------------------------------------------
-  const lampA = kit.light({ id: 'lamp_a', x: 0, y: 3, z: 0, kind: 'tube' })
-  const lampB = kit.light({ id: 'lamp_b', x: 3, y: 3, z: 0, kind: 'cage', style: 'flicker_a' })
-  kit.light({ id: 'lamp_c', x: -3, y: 3, z: 0, kind: 'pendant' })
-  bus.addTag('lamp_a', 'corridor')
-  bus.addTag('lamp_b', 'corridor')
-  assert.equal(lights.lights.length, 3)
-  assert.ok(lampA.rigLight && lampA.diffuser.userData.surface === 'glass')
-  const sw = kit.switch({ id: 'sw1', x: 1, z: -2.9, on: true, targets: '@corridor' })
-  sw.press()
-  assert.equal(sw.on, false)
-  assert.equal(lampA.on, false)
-  assert.equal(lampB.on, false)
-  assert.ok(sounds.played.some((s) => s.name === 'ui_switch'))
-  bus.input('sw1', 'TurnOn')
-  assert.ok(lampA.on && lampB.on)
-  bus.input('lamp_b', 'SetStyle', 'strobe')
-  assert.equal(lampB.rigLight.style.name, 'strobe')
-  step(30)
-  lights.update(1 / 60, 1, { x: 0, y: 1.6, z: 0 })
-
-  // --- every prop kind builds, with meter UVs and colliders where solid ------------------------------------
-  for (const kind of W.PROP_KINDS) {
-    const before = world.colliders.length
-    const p = kit.prop(kind, { x: 5, z: 5, y: kind === 'pipe' ? 2.5 : kind === 'vent' || kind === 'fusebox' ? 1.4 : 0 })
-    assert.equal(p.kind, kind)
-    let meshes = 0
-    p.group.traverse((o) => {
-      if (o.isMesh) {
-        meshes++
-        assert.ok(o.geometry.getAttribute('uv'), `${kind} mesh has UVs`)
-        assert.equal(typeof o.userData.surface, 'string')
-      }
-    })
-    assert.ok(meshes >= 1, `${kind} has geometry`)
-    const solid = !['keycard', 'clipboard', 'vent'].includes(kind)
-    assert.equal(world.colliders.length > before, solid, `${kind} collider registration`)
-  }
-  const crate = kit.items.find((p) => p.kind === 'crate')
-  assert.equal(world.colliders[crate.colliders[0]].tag, 'wood')
-  const fuse = kit.items.find((p) => p.kind === 'fusebox')
-  bus.input(fuse.id, 'Open')
-  step(60)
-  assert.ok(fuse.state.open)
-
-  const clip = kit.prop('clipboard', { id: 'clip1', x: 1, y: 0.8, z: 1, document: { title: 'Night log', body: 'Hum at panel 4.' } })
-  bus.input('clip1', 'Collect')
-  assert.ok(inventory.has('clipboard') && inventory.hasDocument('clip1_doc'))
-
-  kit.dispose()
-  assert.equal(scene.children.length, 0, 'dispose removes every prefab group')
-  materials.dispose()
 })

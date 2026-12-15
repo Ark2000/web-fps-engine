@@ -1,9 +1,10 @@
 import {
   EntityBus,
-  Escalator,
-  ObservationWatcher,
-  SeamlessLoopSystem
-} from "./chunk-NBOI5ZT2.js";
+  SceneBuilder,
+  SeamlessLoopSystem,
+  applyWorldUVs,
+  createBrushGeometry
+} from "./chunk-VIPCFQSC.js";
 import {
   Atmosphere,
   FlashlightRig,
@@ -67,32 +68,12 @@ import {
 } from "./chunk-CVBNEPE4.js";
 import {
   FOOTSTEP_SURFACES,
-  MATERIAL_NAMES,
-  PROP_KINDS,
-  PrefabKit,
   SFX_INFO,
   SFX_PRESETS,
   SoundLibrary,
-  TileNoise,
-  applyWfeSignature,
-  createDoor,
-  createLightFixture,
-  createMaterialLibrary,
-  createProp,
-  createSwitch,
-  createWeatheringUniforms,
-  cylinderGeometry,
   footstepPresetFor,
-  generateMaterialPixels,
-  generateSfxSamples,
-  materialInfo,
-  meterUVs
-} from "./chunk-HNIMXWNI.js";
-import {
-  SceneBuilder,
-  applyWorldUVs,
-  createBrushGeometry
-} from "./chunk-FN3QXWJ6.js";
+  generateSfxSamples
+} from "./chunk-T2IACQ4U.js";
 import {
   MASK_ALL,
   MASK_DOOR,
@@ -1466,16 +1447,16 @@ var RenderPipeline2 = class {
       grainStrength: this.uniforms.grainStrength,
       warmth: this.uniforms.warmth,
       contrast: this.uniforms.contrast,
-      sampleAt: (uv5) => {
-        const depth = sceneDepth.sample(uv5).r;
+      sampleAt: (uv4) => {
+        const depth = sceneDepth.sample(uv4).r;
         const near = this.uniforms.near;
         const far = this.uniforms.far;
         return {
-          color: sceneColor.sample(uv5),
+          color: sceneColor.sample(uv4),
           depth,
           viewDistance: near.mul(far).div(far.sub(depth.mul(far.sub(near)))),
-          bloom: bloomTexture ? bloomTexture.sample(uv5) : bloomOut,
-          ao: aoTexture ? clamp5(aoTexture.sample(uv5).r, 0, 1) : aoOut
+          bloom: bloomTexture ? bloomTexture.sample(uv4) : bloomOut,
+          ao: aoTexture ? clamp5(aoTexture.sample(uv4).r, 0, 1) : aoOut
         };
       },
       scenePass: this.scenePass
@@ -1686,166 +1667,13 @@ function planarReflectionNode(reflection, opts = {}) {
   })();
 }
 
-// src/render/LiveMonitor.ts
-import * as THREE7 from "three/webgpu";
-import {
-  Fn as Fn5,
-  texture as texture4,
-  uniform as uniform5,
-  uv as uv3,
-  vec2 as vec26,
-  vec3 as vec35,
-  vec4 as vec45,
-  float as float6,
-  sin as sin2,
-  fract as fract2,
-  dot as dot4,
-  clamp as clamp7,
-  smoothstep as smoothstep3
-} from "three/tsl";
-var LiveMonitor = class {
-  target;
-  camera;
-  excludeObjects;
-  enabled = true;
-  fps;
-  accum = 999;
-  savedVis = [];
-  constructor(opts = {}) {
-    const w = Math.max(32, Math.round(opts.width ?? 320));
-    const h = Math.max(32, Math.round(opts.height ?? 180));
-    this.fps = Math.max(1, opts.fps ?? 15);
-    this.excludeObjects = opts.excludeObjects ? [...opts.excludeObjects] : [];
-    this.target = new THREE7.RenderTarget(w, h, {
-      minFilter: THREE7.LinearFilter,
-      magFilter: THREE7.LinearFilter,
-      depthBuffer: true,
-      type: THREE7.UnsignedByteType
-    });
-    this.target.texture.name = "WfeLiveMonitor";
-    this.target.texture.generateMipmaps = false;
-    this.camera = new THREE7.PerspectiveCamera(opts.fov ?? 58, w / h, opts.near ?? 0.1, opts.far ?? 60);
-  }
-  get texture() {
-    return this.target.texture;
-  }
-  setPose(pos, lookAt) {
-    this.camera.position.set(pos[0], pos[1], pos[2]);
-    this.camera.lookAt(lookAt[0], lookAt[1], lookAt[2]);
-    this.camera.updateMatrixWorld();
-    return this;
-  }
-  exclude(...objects) {
-    for (const o of objects) {
-      if (!this.excludeObjects.includes(o)) this.excludeObjects.push(o);
-    }
-    return this;
-  }
-  /** Render if the monitor's refresh interval has elapsed. Returns true when updated. */
-  update(renderer, scene, dt, force = false) {
-    if (!this.enabled) return false;
-    this.accum += Math.max(0, dt);
-    const interval = 1 / this.fps;
-    if (!force && this.accum < interval) return false;
-    this.accum = 0;
-    const ex = this.excludeObjects;
-    this.savedVis.length = ex.length;
-    for (let i = 0; i < ex.length; i++) {
-      this.savedVis[i] = ex[i].visible;
-      ex[i].visible = false;
-    }
-    const prev = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.target);
-    renderer.render(scene, this.camera);
-    renderer.setRenderTarget(prev);
-    for (let i = 0; i < ex.length; i++) {
-      ex[i].visible = this.savedVis[i];
-    }
-    return true;
-  }
-  dispose() {
-    this.target.dispose();
-  }
-};
-var PoseHistory = class {
-  buf;
-  head = 0;
-  count = 0;
-  constructor(capacity = 240) {
-    const cap = Math.max(8, capacity);
-    this.buf = Array.from({ length: cap }, () => ({ time: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }));
-  }
-  push(time, x, y, z, yaw, pitch) {
-    const s = this.buf[this.head];
-    s.time = time;
-    s.x = x;
-    s.y = y;
-    s.z = z;
-    s.yaw = yaw;
-    s.pitch = pitch;
-    this.head = (this.head + 1) % this.buf.length;
-    if (this.count < this.buf.length) this.count++;
-  }
-  /** Sample the recorded pose `delaySec` seconds ago (clamped to oldest sample). */
-  sample(now4, delaySec, out) {
-    if (this.count === 0) return null;
-    const target = now4 - Math.max(0, delaySec);
-    const cap = this.buf.length;
-    let best = this.buf[(this.head - 1 + cap) % cap];
-    for (let i = 0; i < this.count; i++) {
-      const idx = (this.head - 1 - i + cap) % cap;
-      const s = this.buf[idx];
-      best = s;
-      if (s.time <= target) break;
-    }
-    if (out) {
-      out.time = best.time;
-      out.x = best.x;
-      out.y = best.y;
-      out.z = best.z;
-      out.yaw = best.yaw;
-      out.pitch = best.pitch;
-      return out;
-    }
-    return { ...best };
-  }
-  clear() {
-    this.head = 0;
-    this.count = 0;
-  }
-};
-function createMonitorMaterial(monitor, opts = {}) {
-  const uTime = opts.time ?? uniform5(0);
-  const uScan = uniform5(opts.scanlines ?? 0.16);
-  const uStatic = uniform5(opts.staticAmount ?? 0.06);
-  const uBright = uniform5(opts.brightness ?? 1.25);
-  const scanCount = opts.scanlineCount ?? 140;
-  const tint = opts.tint ?? [0.88, 0.97, 0.94];
-  const mat = new THREE7.MeshBasicNodeMaterial({ fog: false });
-  mat.colorNode = Fn5(() => {
-    const st = uv3();
-    const base = texture4(monitor.texture, st).rgb;
-    const scan = sin2(st.y.mul(float6(scanCount * Math.PI * 2))).mul(0.5).add(0.5);
-    const scanMul = float6(1).sub(uScan.mul(scan));
-    const snow = fract2(sin2(dot4(st.mul(vec26(240, 140)).add(uTime.mul(19)), vec26(12.9898, 78.233))).mul(43758.5453));
-    const vig = clamp7(
-      smoothstep3(0, 0.08, st.x).mul(smoothstep3(0, 0.08, float6(1).sub(st.x))).mul(smoothstep3(0, 0.08, st.y)).mul(smoothstep3(0, 0.08, float6(1).sub(st.y))),
-      0.35,
-      1
-    );
-    const col = base.mul(vec35(tint[0], tint[1], tint[2])).mul(scanMul).add(vec35(snow.sub(0.5).mul(uStatic))).mul(uBright).mul(vig);
-    return vec45(clamp7(col, 0, 3), float6(1));
-  })();
-  return { material: mat, time: uTime, staticAmount: uStatic, brightness: uBright };
-}
-
 // src/render/InstancePool.ts
-import * as THREE8 from "three/webgpu";
+import * as THREE7 from "three/webgpu";
 var InstancePool = class {
   mesh;
   geometry;
   material;
-  baseCenter = new THREE8.Vector3();
+  baseCenter = new THREE7.Vector3();
   baseRadius;
   dynamic;
   capacity;
@@ -1882,13 +1710,13 @@ var InstancePool = class {
     this.visible = new Uint8Array(this.capacity);
     this.slotToHandle = new Uint32Array(this.capacity);
     this.handleToSlot = new Int32Array(this.capacity).fill(-1);
-    this.mesh = new THREE8.InstancedMesh(geometry, material, this.capacity);
+    this.mesh = new THREE7.InstancedMesh(geometry, material, this.capacity);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = opts.castShadow ?? true;
     this.mesh.receiveShadow = opts.receiveShadow ?? true;
     if (this.dynamic) {
-      this.mesh.instanceMatrix.setUsage(THREE8.DynamicDrawUsage);
+      this.mesh.instanceMatrix.setUsage(THREE7.DynamicDrawUsage);
     }
   }
   get size() {
@@ -1913,8 +1741,8 @@ var InstancePool = class {
     this.handleToSlot = h2s;
     const gpuArr = new Float32Array(nextCap * 16);
     gpuArr.set(this.mesh.instanceMatrix.array);
-    const nextAttr = new THREE8.InstancedBufferAttribute(gpuArr, 16);
-    if (this.dynamic) nextAttr.setUsage(THREE8.DynamicDrawUsage);
+    const nextAttr = new THREE7.InstancedBufferAttribute(gpuArr, 16);
+    if (this.dynamic) nextAttr.setUsage(THREE7.DynamicDrawUsage);
     this.mesh.instanceMatrix = nextAttr;
     this.capacity = nextCap;
     this.dirtyAll = true;
@@ -2096,12 +1924,12 @@ var InstancePool = class {
 };
 
 // src/render/Particles.ts
-import * as THREE9 from "three/webgpu";
-import { uv as uv4, length as length2, smoothstep as smoothstep4, float as float7, vec4 as vec46, uniform as uniform6, color as tslColor } from "three/tsl";
-var _m4 = new THREE9.Matrix4();
-var _pos = new THREE9.Vector3();
-var _quat = new THREE9.Quaternion();
-var _scale = new THREE9.Vector3();
+import * as THREE8 from "three/webgpu";
+import { uv as uv3, length as length2, smoothstep as smoothstep3, float as float6, vec4 as vec45, uniform as uniform5, color as tslColor } from "three/tsl";
+var _m4 = new THREE8.Matrix4();
+var _pos = new THREE8.Vector3();
+var _quat = new THREE8.Quaternion();
+var _scale = new THREE8.Vector3();
 var ParticlePool = class {
   mesh;
   /** Alias kept for ergonomics when adding to a scene (`scene.add(pool.points)`). */
@@ -2121,29 +1949,29 @@ var ParticlePool = class {
     this.pos = new Float32Array(opts.count * 3).fill(-999);
     this.vel = new Float32Array(opts.count * 3);
     this.life = new Float32Array(opts.count);
-    const geo = new THREE9.PlaneGeometry(1, 1);
-    const mat = new THREE9.SpriteNodeMaterial({
+    const geo = new THREE8.PlaneGeometry(1, 1);
+    const mat = new THREE8.SpriteNodeMaterial({
       transparent: true,
       depthWrite: false,
-      blending: THREE9.AdditiveBlending
+      blending: THREE8.AdditiveBlending
     });
-    const col = new THREE9.Color(opts.color);
+    const col = new THREE8.Color(opts.color);
     if (opts.glow && opts.glow !== 1) col.multiplyScalar(opts.glow);
-    const uColor = uniform6(col);
-    const uOpacity = uniform6(opts.opacity ?? 1);
+    const uColor = uniform5(col);
+    const uOpacity = uniform5(opts.opacity ?? 1);
     if (opts.map) {
       mat.map = opts.map;
       mat.colorNode = tslColor(col);
       mat.opacityNode = uOpacity;
     } else {
-      const dist = length2(uv4().sub(0.5));
-      const disc = float7(1).sub(smoothstep4(0.08, 0.5, dist));
-      mat.colorNode = vec46(uColor, disc.mul(uOpacity));
+      const dist = length2(uv3().sub(0.5));
+      const disc = float6(1).sub(smoothstep3(0.08, 0.5, dist));
+      mat.colorNode = vec45(uColor, disc.mul(uOpacity));
     }
-    this.mesh = new THREE9.InstancedMesh(geo, mat, opts.count);
+    this.mesh = new THREE8.InstancedMesh(geo, mat, opts.count);
     this.mesh.count = 0;
     this.mesh.frustumCulled = false;
-    this.mesh.instanceMatrix.setUsage(THREE9.DynamicDrawUsage);
+    this.mesh.instanceMatrix.setUsage(THREE8.DynamicDrawUsage);
     this.points = this.mesh;
   }
   emit(x, y, z, n, spread, up, out, span) {
@@ -2285,9 +2113,9 @@ var FirstPersonController = class {
     s.sprint = !s.crouch && !input.zoom && input.sprint && mag > 0.05;
     const speed = s.crouch ? t.crouchSpeed : input.zoom ? t.zoomSpeed : s.sprint ? t.sprintSpeed : t.walkSpeed;
     const cos = Math.cos(s.yaw);
-    const sin3 = Math.sin(s.yaw);
-    const targetVx = (fx * cos + fz * sin3) * inv * speed;
-    const targetVz = (fz * cos - fx * sin3) * inv * speed;
+    const sin2 = Math.sin(s.yaw);
+    const targetVx = (fx * cos + fz * sin2) * inv * speed;
+    const targetVz = (fz * cos - fx * sin2) * inv * speed;
     s.vx = damp(s.vx, targetVx, t.accel, dt);
     s.vz = damp(s.vz, targetVz, t.accel, dt);
     const oldX = s.x;
@@ -2350,7 +2178,7 @@ var FirstPersonController = class {
 };
 
 // src/assets/AssetManager.ts
-import * as THREE10 from "three/webgpu";
+import * as THREE9 from "three/webgpu";
 
 // src/assets/payload.ts
 var MANIFEST_SELECTOR = 'script[type="application/wfe-manifest"]';
@@ -3264,12 +3092,12 @@ var AssetManager = class {
   async makeTexture(id, o) {
     const flipY = o.flipY !== false;
     const bitmap = await this.decodeImage(id, flipY);
-    const tex = new THREE10.Texture(bitmap);
+    const tex = new THREE9.Texture(bitmap);
     tex.name = id;
     tex.flipY = isBitmap(bitmap) ? false : flipY;
-    tex.colorSpace = o.srgb === false ? THREE10.NoColorSpace : THREE10.SRGBColorSpace;
+    tex.colorSpace = o.srgb === false ? THREE9.NoColorSpace : THREE9.SRGBColorSpace;
     tex.generateMipmaps = o.mipmaps !== false;
-    tex.minFilter = o.mipmaps === false ? THREE10.LinearFilter : THREE10.LinearMipmapLinearFilter;
+    tex.minFilter = o.mipmaps === false ? THREE9.LinearFilter : THREE9.LinearMipmapLinearFilter;
     tex.needsUpdate = true;
     const keepCPU = o.keepCPU ?? this.keepCPU;
     const rec = { id, opts: { ...o }, keepCPU, bitmap };
@@ -3306,7 +3134,7 @@ var AssetManager = class {
     };
   }
   applySampler(t, o) {
-    const wrap = o.repeat ? THREE10.RepeatWrapping : THREE10.ClampToEdgeWrapping;
+    const wrap = o.repeat ? THREE9.RepeatWrapping : THREE9.ClampToEdgeWrapping;
     const aniso = Math.max(1, o.aniso ?? 1);
     if (t.wrapS !== wrap || t.wrapT !== wrap || t.anisotropy !== aniso) {
       t.wrapS = t.wrapT = wrap;
@@ -4967,7 +4795,6 @@ export {
   DynamicResolution,
   Engine,
   EntityBus,
-  Escalator,
   FOOTSTEP_SURFACES,
   FastBloomNode,
   FirstPersonController,
@@ -4985,24 +4812,18 @@ export {
   LightRig,
   LightStyle,
   LinearTravel,
-  LiveMonitor,
   Loop,
   MASK_ALL,
   MASK_DOOR,
   MASK_PHYSICS,
   MASK_SIGHT,
   MASK_SOLID,
-  MATERIAL_NAMES,
-  ObservationWatcher,
   OverlayManager,
   PI,
-  PROP_KINDS,
   ParticlePool,
   Payload,
   PerformanceMeter,
   PlanarReflection,
-  PoseHistory,
-  PrefabKit,
   RailStroke,
   RenderPipeline2 as RenderPipeline,
   SFX_INFO,
@@ -5017,14 +4838,12 @@ export {
   Stats,
   SystemUI,
   TAU,
-  TileNoise,
   TouchPad,
   ViewLightMount,
   ViewModel,
   VoiceQueue,
   acesFilm,
   applyEase,
-  applyWfeSignature,
   applyWorldUVs,
   bodyCameraInput,
   buildDefaultGradeNode,
@@ -5034,21 +4853,13 @@ export {
   collectTransfers,
   containsPoint,
   createBrushGeometry,
-  createDoor,
   createFlashlightCookie,
   createImpulse,
   createLcg,
-  createLightFixture,
-  createMaterialLibrary,
-  createMonitorMaterial,
-  createProp,
   createReflectorCookie,
   createRng,
   createSkyDome,
-  createSwitch,
   createUITheme,
-  createWeatheringUniforms,
-  cylinderGeometry,
   damp,
   decodeBase64Sliced,
   drawBox,
@@ -5060,7 +4871,6 @@ export {
   filmGrain,
   fitText,
   footstepPresetFor,
-  generateMaterialPixels,
   generateSfxSamples,
   gripReach,
   guessMime,
@@ -5069,10 +4879,8 @@ export {
   intersectRects,
   lightStyleLetter,
   linearToSrgb,
-  materialInfo,
   measureLuminance,
   measureTextBlock,
-  meterUVs,
   mix,
   mulberry32,
   noise1,

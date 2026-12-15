@@ -6,17 +6,9 @@ import {
   fastBloom,
   PlanarReflection,
   planarReflectionNode,
-  LiveMonitor,
-  PoseHistory,
-  createMonitorMaterial,
   SeamlessLoopSystem,
-  Escalator,
-  ObservationWatcher,
-  SpatialWorld,
-  createMaterialLibrary,
   generateSfxSamples,
   footstepPresetFor,
-  MATERIAL_NAMES,
   SFX_PRESETS,
 } from '../dist/index.js'
 
@@ -49,24 +41,6 @@ test('PlanarReflection resizes, excludes receiver meshes, and builds a TSL refle
   refl.setPlaneY(5.0)
   assert.equal(refl.planeY.value, 5.0)
   refl.dispose()
-})
-
-test('LiveMonitor, PoseHistory, and createMonitorMaterial work cleanly', () => {
-  const mon = new LiveMonitor({ width: 256, height: 144, fps: 15 })
-  mon.setPose([0, 4, 8], [0, 1.5, 0])
-  assert.equal(mon.target.width, 256)
-  assert.equal(mon.target.height, 144)
-
-  const { material } = createMonitorMaterial(mon, { scanlines: 0.2, staticAmount: 0.08 })
-  assert.ok(material.isNodeMaterial)
-
-  const hist = new PoseHistory(32)
-  for (let i = 0; i < 10; i++) hist.push(i * 0.5, i, 1.6, -i * 2, i * 0.1, 0)
-  const delayed = hist.sample(4.5, 2.0)
-  assert.ok(delayed)
-  assert.ok(Math.abs(delayed.time - 2.5) < 0.01)
-  assert.equal(delayed.x, 5)
-  mon.dispose()
 })
 
 test('SeamlessLoopSystem shifts player cleanly and respects cooldown & maxLoops', () => {
@@ -107,71 +81,7 @@ test('SeamlessLoopSystem shifts player cleanly and respects cooldown & maxLoops'
   assert.equal(loops.update(1.0, pos, { x: 0, y: 0, z: -2 }), null)
 })
 
-test('Escalator reports slope heightAt and smoothly transports rider upward', () => {
-  const esc = new Escalator({
-    id: 'atrium-up',
-    start: [0, 0, 0],
-    end: [0, 4.5, -9],
-    width: 1.4,
-    speed: 1.0,
-    stepCount: 20,
-  })
-  const hMid = esc.heightAt(0, -4.5, 2.2)
-  assert.ok(hMid !== null && Math.abs(hMid - 2.25) < 0.05)
-  assert.equal(esc.heightAt(5, -4.5, 2.2), null)
-
-  const rider = { x: 0, y: 0.1, z: -0.5 }
-  const riding = esc.update(0.5, rider)
-  assert.equal(riding, true)
-  assert.ok(rider.z < -0.5)
-  assert.ok(rider.y > 0.1)
-})
-
-test('ObservationWatcher fires onUnwatched only after entity was seen and then looked away', () => {
-  const world = new SpatialWorld()
-  const watcher = new ObservationWatcher()
-  const pos = new THREE.Vector3(0, 0, -8)
-  let shifts = 0
-  const st = watcher.register({
-    id: 'mannequin-1',
-    position: pos,
-    unwatchedDelay: 0.3,
-    onUnwatched: () => {
-      shifts++
-    },
-  })
-
-  const cam = new THREE.PerspectiveCamera(65, 16 / 9, 0.1, 100)
-  cam.position.set(0, 1.6, 0)
-  cam.lookAt(0, 1.35, -8)
-  cam.updateMatrixWorld()
-
-  // Looking directly at mannequin
-  watcher.update(0.1, cam, world)
-  assert.equal(st.watched, true)
-  assert.equal(st.everWatched, true)
-  assert.equal(shifts, 0)
-
-  // Turn 180 degrees away
-  cam.lookAt(0, 1.35, 10)
-  cam.updateMatrixWorld()
-  watcher.update(0.2, cam, world)
-  assert.equal(st.watched, false)
-  assert.equal(shifts, 0)
-
-  // Exceed unwatchedDelay -> shift fires once
-  watcher.update(0.2, cam, world)
-  assert.equal(shifts, 1)
-
-  // Staying turned away doesn't fire repeatedly until re-observed
-  watcher.update(1.0, cam, world)
-  assert.equal(shifts, 1)
-})
-
-test('mall-themed materials and SFX presets are no longer shipped', () => {
-  for (const name of ['polished_marble', 'terrazzo_floor', 'shutter_metal', 'mall_wood', 'cinema_carpet', 'parking_concrete']) {
-    assert.ok(!MATERIAL_NAMES.includes(name), `material ${name} should be removed`)
-  }
+test('mall-themed SFX presets are no longer shipped', () => {
   for (const name of ['pa_chime', 'mall_muzak', 'escalator_hum', 'shutter_slam', 'ride_melody']) {
     assert.ok(!SFX_PRESETS.includes(name), `sfx ${name} should be removed`)
   }

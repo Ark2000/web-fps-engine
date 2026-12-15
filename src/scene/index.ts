@@ -32,10 +32,5 @@ export {
 } from './SceneBuilder'
 export {
   SeamlessLoopSystem,
-  Escalator,
-  ObservationWatcher,
   type LoopTriggerSpec,
-  type EscalatorSpec,
-  type WatchedEntitySpec,
-  type WatchedEntityState,
 } from './NonEuclidean'
